@@ -217,3 +217,22 @@ tr.rowlink:hover td{background:var(--paper)}
 .adv.advhome{margin-top:6px;padding:22px 24px}
 .adv.advhome .row select,.adv.advhome .row input{height:38px;font-size:15px}
 .bigsearch[hidden]{display:none}
+
+/* 一页对一页：整体缩小，不上下滑 */
+body{font-size:14px}
+.rd-head{padding:8px 24px 8px}
+.rd-head .crumb{margin-bottom:2px;font-size:12px}
+.rd-head h1{font-size:17px}
+.rd-head h1 .s{font-size:14px;display:inline}
+.rd-head .meta{font-size:12px}
+.rd-text{padding:18px 28px;overflow:auto}
+.rd-text .inner{font-size:15px;line-height:1.85;max-width:none}
+.rd-text p{margin:0 0 .3em}
+.rd-text p.fn{font-size:12.5px;line-height:1.6;text-indent:0;color:var(--ink2);margin:0 0 .2em}
+.rd-text p:not(.fn)+p.fn{margin-top:1em;padding-top:.6em;border-top:1px solid var(--rule2)}
+.scanbar{padding:6px 12px}
+.scanbar .pl{min-width:200px}
+.scanwrap{height:100%;padding:10px;align-items:center}
+.scanwrap img{max-height:100%;max-width:100%;width:auto}
+.scanwrap.zoom{align-items:flex-start}
+.scanwrap.zoom img{max-height:none;max-width:none;width:150%}

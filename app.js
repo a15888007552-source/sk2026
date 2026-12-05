@@ -478,48 +478,44 @@ function viewDoc(r) {
       </div>
     </div>
     <div class="rd-body">
-      <div class="rd-text" id="rdtext"><div class="inner">
-        ${T ? textHtml(T, hits, b, d.vol) : `<p class="notext">${st.ready ? '本文件没有可用的文字，请看右侧原书扫描页。' : '全文载入中…'}</p>`}
-        ${kids.length ? `<div class="attach">本件附件：${kids.map(k => `<a href="#/doc/${k.uid}${qs}">${esc(k.title)}</a>`).join('')}</div>` : ''}
-      </div></div>
+      <div class="rd-text" id="rdtext"><div class="inner" id="rdinner"></div></div>
       <div class="rd-scan">
-        <div class="scanbar"><button class="ib" id="pprev">‹</button><span class="pl num" id="plabel"></span><button class="ib" id="pnext">›</button><span class="grow"></span><button class="ib" id="zoom">放大</button><button class="ib" id="openimg">新窗口打开</button></div>
+        <div class="scanbar"><button class="ib" id="pprev" title="上一页（←）">‹ 上一页</button><span class="pl num" id="plabel"></span><button class="ib" id="pnext" title="下一页（→）">下一页 ›</button><span class="grow"></span><button class="ib" id="zoom">放大</button><button class="ib" id="openimg">新窗口打开</button></div>
         <div class="scanwrap" id="scanwrap"><img id="scanimg" alt="原书扫描页"></div>
       </div>
     </div>
   </div>`;
-  rd = { d, b, page: d.pdf_start, hits, cur: -1, follow: true };
-  setScan(d.pdf_start);
+  const segs = T ? T.p.map(([pdf, off], k) => ({ pdf, a: off, b: k + 1 < T.p.length ? T.p[k + 1][1] : T.t.length })) : [];
+  rd = { d, b, T, segs, kids, qs, prev, next, page: d.pdf_start, hits, cur: -1 };
   const $ = id => document.getElementById(id);
-  $('pprev').onclick = () => { rd.follow = false; setScan(rd.page - 1); };
-  $('pnext').onclick = () => { rd.follow = false; setScan(rd.page + 1); };
-  $('zoom').onclick = e => { const w = $('scanwrap'); w.classList.toggle('zoom'); e.target.textContent = w.classList.contains('zoom') ? '适应宽度' : '放大'; };
+  const turn = dir => {
+    const np = rd.page + dir;
+    if (np > d.pdf_end && next) return go('#/doc/' + next.uid + qs);
+    if (np < d.pdf_start && prev) return go('#/doc/' + prev.uid + qs);
+    setScan(np);
+  };
+  $('pprev').onclick = () => turn(-1);
+  $('pnext').onclick = () => turn(1);
+  document.onkeydown = e => { if (!rd || parseHash().name !== 'doc' || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'ArrowRight') turn(1); if (e.key === 'ArrowLeft') turn(-1); };
+  $('zoom').onclick = e => { const w = $('scanwrap'); w.classList.toggle('zoom'); e.target.textContent = w.classList.contains('zoom') ? '整页' : '放大'; };
   $('openimg').onclick = () => window.open(imgSrc(b, d.vol, rd.page), '_blank');
   $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);
   $('dnext').onclick = () => next && go('#/doc/' + next.uid + qs);
   $('cite').onclick = () => citeDialog(d, b);
-  $('copytext').onclick = () => T && copy(d.title + '\n\n' + T.t + '\n\n' + citeStrings(d, b)[1]);
-  $('rdtext').querySelectorAll('.pgm').forEach(m => m.onclick = () => { rd.follow = false; setScan(+m.dataset.pdf); });
+  $('copytext').onclick = () => T && copy(d.title + '\n\n' + T.t.replace(/\ue000/g, '') + '\n\n' + citeStrings(d, b)[1]);
+  setScan(d.pdf_start);
   if (hits.length) {
     $('hprev').onclick = () => gotoHit(rd.cur - 1);
     $('hnext').onclick = () => gotoHit(rd.cur + 1);
     gotoHit(Math.min(+r.P.get('h') || 0, hits.length - 1));
   }
-  // 文字滚动时，右侧扫描页跟随
-  const box = $('rdtext');
-  box.addEventListener('scroll', () => {
-    if (!rd.follow) { rd.follow = true; return; }
-    const top = box.getBoundingClientRect().top + 80; let pg = d.pdf_start;
-    box.querySelectorAll('.pgm').forEach(m => { if (m.getBoundingClientRect().top < top) pg = +m.dataset.pdf; });
-    if (pg !== rd.page) setScan(pg);
-  }, { passive: true });
 }
 function mergeHits(h) { const out = []; h.forEach(([a, l]) => { const last = out[out.length - 1]; if (last && a <= last[0] + last[1]) last[1] = Math.max(last[1], a + l - last[0]); else out.push([a, l]); }); return out; }
-function textHtml(T, hits, b, vol) {
-  const t = T.t, ev = [];
-  T.p.forEach(([pdf, off], i) => ev.push([off, 1, pdf, i]));
-  hits.forEach(([a, l], i) => { ev.push([a, 2, i]); ev.push([a + l, 0, i]); });
-  ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);   // 同一位置：先关 mark，再页码，再开 mark
+/* 一页的文字：t 为该页文字，hits 为 [起点, 长度, 全局序号]（起点相对本页） */
+function pageHtml(t, hits) {
+  const ev = [];
+  hits.forEach(([a, l, g]) => { ev.push([Math.max(0, a), 2, g]); ev.push([Math.min(t.length, a + l), 0, g]); });
+  ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
   let html = '<p>', pos = 0, inMark = null;
   const emit = s => s.split('\n').forEach((part, i) => {
     if (i) html += (inMark !== null ? '</mark>' : '') + '</p><p>' + (inMark !== null ? `<mark data-h="${inMark}">` : '');
@@ -527,21 +523,32 @@ function textHtml(T, hits, b, vol) {
   });
   for (const e of ev) {
     if (e[0] > pos) { emit(t.slice(pos, e[0])); pos = e[0]; }
-    if (e[1] === 1) html += `<span class="pgm" data-pdf="${e[2]}" title="对照原书此页">${pageLabel(b, vol, e[2])}</span>`;
-    else if (e[1] === 2) { html += `<mark data-h="${e[2]}">`; inMark = e[2]; }
-    else { html += '</mark>'; inMark = null; }
+    if (e[1] === 2) { html += `<mark data-h="${e[2]}">`; inMark = e[2]; } else { html += '</mark>'; inMark = null; }
   }
   emit(t.slice(pos));
-  return (html + '</p>').replace(/<p>\s*<\/p>/g, '');
+  html = (html + '</p>').replace(/<p>\s*<\/p>/g, '');
+  return html.replace(/<p>((?:<mark[^>]*>)?)\ue000/g, '<p class="fn">$1').replace(/\ue000/g, '');
+}
+function renderPageText(pdf) {
+  const box = document.getElementById('rdinner'); if (!box) return;
+  const { T, segs, hits, kids, qs, d } = rd;
+  if (!T) { box.innerHTML = `<p class="notext">${st.ready ? '本文件没有可用的文字，请看右侧原书扫描页。' : '全文载入中…'}</p>`; return; }
+  const seg = segs.find(x => x.pdf === pdf);
+  let html = seg ? pageHtml(T.t.slice(seg.a, seg.b).replace(/^\n+/, ''), hits.map(([a, l], g) => [a - seg.a, l, g]).filter(([a, l]) => a + l > 0 && a < seg.b - seg.a))
+    : '<p class="notext">这一页没有本文件的文字。</p>';
+  const k = segs.findIndex(x => x.pdf === pdf);
+  if (kids.length && (k === segs.length - 1)) html += `<div class="attach">本件附件：${kids.map(c => `<a href="#/doc/${c.uid}${qs}">${esc(c.title)}</a>`).join('')}</div>`;
+  box.innerHTML = html;
+  document.getElementById('rdtext').scrollTop = 0;
+  if (rd.cur >= 0) box.querySelectorAll(`mark[data-h="${rd.cur}"]`).forEach(m => m.classList.add('cur'));
 }
 function gotoHit(i) {
   if (!rd || !rd.hits.length) return;
   i = (i + rd.hits.length) % rd.hits.length; rd.cur = i;
-  document.querySelectorAll('#rdtext mark.cur').forEach(m => m.classList.remove('cur'));
-  const ms = document.querySelectorAll(`#rdtext mark[data-h="${i}"]`);
+  if (rd.T) setScan(pageAt(rd.T.p, rd.hits[i][0]));
+  const ms = document.querySelectorAll(`#rdinner mark[data-h="${i}"]`);
   ms.forEach(m => m.classList.add('cur'));
-  if (ms[0]) { rd.follow = false; ms[0].scrollIntoView({ block: 'center' }); }
-  const T = TEXT.get(rd.d.uid); if (T) setScan(pageAt(T.p, rd.hits[i][0]));
+  if (ms[0]) ms[0].scrollIntoView({ block: 'nearest' });
   document.getElementById('hpos').textContent = (i + 1) + ' / ' + rd.hits.length;
 }
 function setScan(pdf) {
@@ -549,10 +556,11 @@ function setScan(pdf) {
   pdf = Math.max(1, Math.min(v.pdf_pages, pdf)); rd.page = pdf;
   const img = document.getElementById('scanimg'), wrap = document.getElementById('scanwrap');
   wrap.querySelector('.noimg')?.remove(); img.style.display = '';
-  img.onerror = () => { img.style.display = 'none'; if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图还没有生成。</div>'); };
+  img.onerror = () => { img.style.display = 'none'; if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图缺失。</div>'); };
   img.src = imgSrc(b, d.vol, pdf);
-  document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf);
-  document.querySelectorAll('#rdtext .pgm').forEach(m => m.classList.toggle('on', +m.dataset.pdf === pdf));
+  const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
+  document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
+  renderPageText(pdf);
 }
 function citeStrings(d, b) {
   const p1 = printed(b, d.vol, d.pdf_start), p2 = printed(b, d.vol, d.pdf_end);
