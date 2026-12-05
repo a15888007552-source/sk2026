@@ -182,10 +182,25 @@ document.getElementById('topsearch').addEventListener('submit', e => {
 });
 
 /* ---------- 检索框（首页与书页共用） ---------- */
-function searchBox(bookId) {
+function searchBox(bookId, advFirst) {
   const b = bookId ? BOOKS.get(bookId) : null;
   const kinds = [...new Set([...BOOKS.values()].flatMap(x => x.kinds))];
   const bookOpts = [...BOOKS.values()].map(x => `<option value="${x.id}"${x.id === bookId ? ' selected' : ''}>${esc(x.title)}</option>`).join('');
+  if (advFirst) return `
+  <div class="adv open advhome" id="adv">
+    <h2 class="sec-h">高级检索</h2>
+    <div id="advrows"></div>
+    <div class="limits">
+      <label>范围 <select name="b"><option value="">全部书</option>${bookOpts}</select></label>
+      <label>年份 <input name="y1" size="5" placeholder="起"> — <input name="y2" size="5" placeholder="止"></label>
+      <label>文种 <select name="k"><option value="">不限</option>${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select></label>
+    </div>
+    <div class="foot">
+      <span><button type="button" class="ib" id="addrow">＋ 增加一行</button> <button type="button" class="ib" id="advreset">重置</button></span>
+      <button type="button" class="btn sm" id="advgo">检　索</button>
+    </div>
+  </div>
+  <form class="bigsearch" id="bigsearch" autocomplete="off" hidden><input name="q"></form>`;
   return `
   <form class="bigsearch" id="bigsearch" autocomplete="off">
     <input name="q" type="search" placeholder="${b ? '在本书中检索全文…' : '检索全部书的全文，例如：救国公粮'}" autofocus>
@@ -221,7 +236,9 @@ function bindSearchBox(bookId) {
     const x = div.querySelector('button.x'); if (x) x.onclick = () => div.remove();
     rows.appendChild(div);
   };
-  document.getElementById('advtoggle').onclick = () => { adv.classList.toggle('open'); if (!rows.children.length) { addRow(true); addRow(false); } };
+  const tg = document.getElementById('advtoggle');
+  if (!tg) { [true, false, false].forEach(addRow); const rs = document.getElementById('advreset'); rs.onclick = () => { rows.innerHTML = ''; [true, false, false].forEach(addRow); adv.querySelectorAll('.limits input').forEach(i => i.value = ''); adv.querySelectorAll('.limits select').forEach(x => x.value = ''); }; rows.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('advgo').click(); }); }
+  else tg.onclick = () => { adv.classList.toggle('open'); if (!rows.children.length) { addRow(true); addRow(false); } };
   document.getElementById('addrow').onclick = () => addRow(false);
   document.getElementById('advgo').onclick = () => {
     const toks = [];
@@ -246,7 +263,7 @@ function viewHome() {
   <div class="home">
     <h1>${esc(LIB.name)}</h1>
     <p class="facts"><span>收书 ${books.length} 种 ${nVols} 册</span><span>文件 ${fmt(nDocs)} 份</span><span>${fmt(nPages)} 页</span><span>仅供内部研究使用</span></p>
-    ${searchBox()}
+    ${searchBox(null, true)}
     <section class="shelf">
       <h2 class="sec-h">书架</h2>
       ${books.map(b => `

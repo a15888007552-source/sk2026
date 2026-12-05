@@ -214,3 +214,6 @@ tr.rowlink:hover td{background:var(--paper)}
 .vlist .crumb{padding:0 10px 8px}
 .toc tr.miss td{color:var(--mute);font-family:var(--serif)}
 .toc tr.miss td.t{font-size:15px}
+.adv.advhome{margin-top:6px;padding:22px 24px}
+.adv.advhome .row select,.adv.advhome .row input{height:38px;font-size:15px}
+.bigsearch[hidden]{display:none}
