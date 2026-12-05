@@ -385,3 +385,15 @@ body{min-height:100vh}
 .vlist a.on small{color:#f3dcd6}
 .vlist a{border-radius:0;transition:background .2s}
 .vlist a:not(.on):hover{background:var(--boxbg)}
+
+/* v12：护眼底色——米黄纸色，降低大面积纯白的刺眼 */
+:root{--bg:#f2ede1;--paper:#f8f4ea;--ink:#2a2520;--blush:#ece2d3;--boxbg:#ebe2d3;--boxline:#d8c7b3;--rule:#e0d6c5;--rule2:#cdbfa9}
+body{background:var(--bg)}
+.masthead{background:var(--blush)}
+.navbar .topsearch input,.arow select,.arow input,.arow .pm,.tg,.adv select,.adv input,.dlg .cite{background:#fbf8f1}
+.dbpanel .tree,.dbpanel .tfoot{background:var(--paper)}
+.rd-scan,.rd-text{background:#e7e0d1}
+.rd-text .inner{background:#f9f5ec}
+.scanbar{background:var(--bg)}
+.scanwrap img{filter:sepia(.12) brightness(.96)}
+.hit:hover,.toc tr:hover td,tr.rowlink:hover td,.tree .tn:hover{background:#ebe3d5}
