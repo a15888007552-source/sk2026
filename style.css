@@ -236,3 +236,66 @@ body{font-size:14px}
 .scanwrap img{max-height:100%;max-width:100%;width:auto}
 .scanwrap.zoom{align-items:flex-start}
 .scanwrap.zoom img{max-height:none;max-width:none;width:150%}
+
+/* ===== v7：仿参考站结构（页头 + 深红导航 + 面包屑 + 左库右检）；全部铺满屏宽 ===== */
+:root{--top:40px;--brick:#8e4a48;--brick2:#b0706b;--blush:#fbefea;--boxbg:#f7ede7;--boxline:#e2c9c1;--btn:#933a39}
+body{background:#fff;display:flex;flex-direction:column;min-height:100vh}
+#app{flex:1}
+.masthead{background:var(--blush);border-top:4px solid var(--btn)}
+.mh-in{display:flex;align-items:center;justify-content:space-between;padding:18px 40px}
+.logo{font:700 30px/1 var(--serif);letter-spacing:.18em;color:var(--btn)}
+.navbar{position:sticky;top:0;z-index:10;background:var(--brick);height:var(--top)}
+.nb-in{display:flex;align-items:stretch;height:100%;padding:0 40px}
+.navbar a{display:flex;align-items:center;padding:0 22px;color:#fff;font-size:15px;border-right:1px solid rgba(255,255,255,.18)}
+.navbar a:first-child{border-left:1px solid rgba(255,255,255,.18)}
+.navbar a:hover,.navbar a.on{background:rgba(0,0,0,.18)}
+.navbar .topsearch{margin-left:auto;display:flex;align-items:center}
+.navbar .topsearch input{height:28px;width:260px;border:0;border-radius:3px;padding:0 10px;background:#fff}
+body.is-home .navbar .topsearch{visibility:hidden}
+.sitefoot{background:var(--brick);color:#fff;font-size:13px}
+.sf-in{display:flex;justify-content:center;gap:80px;padding:9px 40px}
+body.is-doc .masthead,body.is-doc .sitefoot{display:none}
+.loadstate{color:var(--mute)}
+.crumbs{padding:10px 40px;font-size:13px;color:var(--ink2)}
+.crumbs a:hover{color:var(--btn)}
+
+/* 首页：左库右检 */
+.advpage{display:grid;grid-template-columns:340px minmax(0,1fr);gap:24px;padding:0 40px 40px;align-items:start}
+.dbpanel{border:1px solid var(--brick2);background:var(--boxbg)}
+.dbpanel .ph{background:var(--brick2);color:#fff;text-align:center;padding:8px;font-size:15px;font-weight:700}
+.tree{padding:10px 12px;font-size:14px;line-height:2}
+.tn{display:flex;align-items:center;gap:6px}
+.tn.l1{padding-left:16px}.tn.l2{padding-left:52px}
+.tg{display:inline-grid;place-items:center;width:13px;height:13px;border:1px solid #999;font:11px/1 monospace;cursor:pointer;background:#fff;color:#555}
+.tn.l2 .tg{display:none}
+.tn label{cursor:pointer;display:flex;align-items:center;gap:5px}
+.tfoot{text-align:right;padding:4px 12px 10px;font-size:14px}
+.advmain .tabs{display:flex}
+.advmain .tab{background:var(--brick2);color:#fff;padding:7px 22px;font-size:14px}
+.advbox{background:var(--boxbg);border:1px solid var(--boxline);padding:22px 24px 18px}
+.arow{display:flex;align-items:center;gap:10px;margin-bottom:14px}
+.arow select,.arow input{height:34px;border:1px solid #d9c4bc;background:#fff;padding:0 8px;font-size:14px}
+.arow .term{flex:1;min-width:200px}
+.arow .op,.arow .opph{width:64px;flex:none}
+.arow .fd{width:120px}.arow .mt{width:84px}
+.arow .pm{width:26px;height:26px;flex:none;border:1px solid #b9a39b;background:#fff;color:#7a5a55;font-size:18px;line-height:1;cursor:pointer;padding:0}
+.arow.lim .pm{border:0;background:none;cursor:default}
+.gobtn{width:96px;height:34px;flex:none;background:var(--btn);color:#fff;border:0;font-size:15px;cursor:pointer;letter-spacing:.3em}
+.gobtn.ph2{background:none}
+.arow.lim select{width:110px}
+.arow.lim select[name=mode]{width:130px}
+.tilde{color:var(--ink2)}
+.grow{flex:1}
+.advnote{margin-top:12px;font-size:13px;color:var(--mute)}
+
+/* 其他页面铺满 */
+.results,.volview,.about,.navpage{max-width:none;margin:0;padding-left:40px;padding-right:40px}
+.results{grid-template-columns:260px minmax(0,1fr)}
+.about{grid-template-columns:minmax(0,1fr) 420px;padding-top:20px}
+.navpage{padding-bottom:40px}
+.bk-vols{display:flex;flex-wrap:wrap;gap:8px 10px;margin-top:12px}
+.bk-vols a{border:1px solid var(--boxline);background:var(--boxbg);padding:4px 10px;font-size:14px}
+.bk-vols a small{margin-left:6px;color:var(--mute);font-size:12px}
+.bk-vols a:hover{border-color:var(--btn);color:var(--btn)}
+.btn{background:var(--btn)}
+:root{--accent:#933a39}

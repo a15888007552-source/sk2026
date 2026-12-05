@@ -5,24 +5,31 @@
 <meta name="robots" content="noindex, nofollow, noarchive">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>文献书库</title>
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
-<header class="top">
-  <a class="brand" href="#/">文献书库</a>
-  <nav class="topnav">
-    <a href="#/" data-nav="home">书架</a>
-    <a href="#/help" data-nav="help">使用说明</a>
-  </nav>
-  <form class="topsearch" id="topsearch" autocomplete="off">
-    <input name="q" type="search" placeholder="在全部书中检索…" aria-label="检索全文">
-  </form>
-  <span class="loadstate" id="loadstate"></span>
+<header class="masthead">
+  <div class="mh-in">
+    <a class="logo" href="#/">文献书库</a>
+    <span class="loadstate" id="loadstate"></span>
+  </div>
 </header>
+<nav class="navbar">
+  <div class="nb-in">
+    <a href="#/" data-nav="home">首页</a>
+    <a href="#/" data-nav="adv">文献检索</a>
+    <a href="#/nav" data-nav="nav">文献导航</a>
+    <a href="#/help" data-nav="help">使用说明</a>
+    <form class="topsearch" id="topsearch" autocomplete="off">
+      <input name="q" type="search" placeholder="快速检索…" aria-label="快速检索">
+    </form>
+  </div>
+</nav>
 <main id="app"></main>
+<footer class="sitefoot"><div class="sf-in"><span>仅供内部研究使用</span><span>文字由扫描件自动识别，引用请以原书扫描页为准</span></div></footer>
 <div class="toast" id="toast"></div>
 <script src="data/library.js"></script>
 <script src="data/t2s.js"></script>
-<script src="app.js?v=6"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>
