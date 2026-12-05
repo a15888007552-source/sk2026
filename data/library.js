@@ -1,6 +1,7 @@
 // 书库登记表：每本书一项。加新书 = 在这里加一项 + 放好 data/books/<id>/ 和 pages/<id>/。
 window.LIBRARY = {
   name: "文献书库",
+  version: "20261205",
   books: [
     {
       id: "sgn",

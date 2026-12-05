@@ -1,0 +1,20 @@
+/data/books/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/pages/*
+  Cache-Control: public, max-age=31536000, immutable
+
+/data/t2s.js
+  Cache-Control: public, max-age=2592000
+
+/style.css
+  Cache-Control: public, max-age=86400
+
+/app.js
+  Cache-Control: public, max-age=86400
+
+/data/library.js
+  Cache-Control: public, max-age=300
+
+/index.html
+  Cache-Control: public, max-age=300

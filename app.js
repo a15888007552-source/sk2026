@@ -6,9 +6,86 @@ const BOOKS = new Map();   // id -> book
 const DOCS = [];           // 全部文件（跨书）
 const DOC = new Map();     // uid -> doc
 const TEXT = new Map();    // uid -> {t, p}
-const st = { textDone: 0, textTotal: 0, ready: false };
+const st = { textDone: 0, textTotal: 0, textFailed: [], ready: false, catLoading: false };
 const PER_PAGE = 20;
 const $app = document.getElementById('app');
+const CAN_FETCH_CACHE = /^https?:$/i.test(location.protocol) && typeof fetch === 'function';
+const CACHE_VER = String(LIB.version || 'v1');
+const TEXT_QUEUE = [];
+let idbPromise = null;
+
+function openCacheDb() {
+  if (!CAN_FETCH_CACHE || typeof indexedDB === 'undefined') return Promise.resolve(null);
+  if (idbPromise) return idbPromise;
+  idbPromise = new Promise(res => {
+    try {
+      const req = indexedDB.open('sk2026_cache_v1', 1);
+      req.onupgradeneeded = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('scripts')) db.createObjectStore('scripts');
+      };
+      req.onsuccess = () => res(req.result);
+      req.onerror = () => res(null);
+    } catch { res(null); }
+  });
+  return idbPromise;
+}
+function idbGet(key) {
+  return openCacheDb().then(db => {
+    if (!db) return null;
+    return new Promise(res => {
+      try {
+        const tx = db.transaction('scripts', 'readonly');
+        const req = tx.objectStore('scripts').get(key);
+        req.onsuccess = () => res(typeof req.result === 'string' ? req.result : null);
+        req.onerror = () => res(null);
+      } catch { res(null); }
+    });
+  });
+}
+function idbSet(key, val) {
+  return openCacheDb().then(db => {
+    if (!db) return;
+    return new Promise(res => {
+      try {
+        const tx = db.transaction('scripts', 'readwrite');
+        tx.objectStore('scripts').put(val, key);
+        tx.oncomplete = tx.onerror = tx.onabort = () => res();
+      } catch { res(); }
+    });
+  });
+}
+async function fetchTextWithRetry(url, attempts = 3, timeoutMs = 15000) {
+  let lastErr = null;
+  for (let i = 0; i < attempts; i++) {
+    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+    const tid = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
+    try {
+      const resp = await fetch(url, { cache: 'force-cache', signal: ctrl ? ctrl.signal : undefined });
+      if (!resp.ok) throw new Error('HTTP ' + resp.status + ' ' + url);
+      return await resp.text();
+    } catch (e) {
+      lastErr = e;
+      if (i + 1 < attempts) await new Promise(r => setTimeout(r, 600 * (i + 1)));
+    } finally {
+      if (tid) clearTimeout(tid);
+    }
+  }
+  throw lastErr || new Error(url);
+}
+async function loadDataScript(src) {
+  if (!CAN_FETCH_CACHE) return loadScript(src);
+  const key = CACHE_VER + ':' + src;
+  const cached = await idbGet(key);
+  if (cached) {
+    new Function('window', cached)(window);
+    return { fromCache: true };
+  }
+  const code = await fetchTextWithRetry(src, 3, 15000);
+  new Function('window', code)(window);
+  void idbSet(key, code);
+  return { fromCache: false };
+}
 
 /* ---------- 小工具 ---------- */
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -53,9 +130,14 @@ function pageAt(p, idx) { let pg = p[0][0]; for (const [pdf, off] of p) { if (of
 function imgSrc(b, vol, pdf) { return 'pages/' + b.id + '/v' + pad(vol, 2) + '/' + pad(pdf, 4) + '.webp'; }
 
 /* ---------- 载入 ---------- */
+function prioritizeVol(bookId, vol) {
+  const idx = TEXT_QUEUE.findIndex(([b, v]) => b.id === bookId && v === vol);
+  if (idx > 0) TEXT_QUEUE.unshift(TEXT_QUEUE.splice(idx, 1)[0]);
+}
 async function boot() {
+  st.catLoading = true; showLoad();
   for (const entry of LIB.books) {
-    try { await loadScript(entry.catalog); } catch (e) { console.error('目录载入失败', e); continue; }
+    try { await loadDataScript(entry.catalog); } catch (e) { console.error('目录载入失败', e); continue; }
     const c = (window.BOOKCAT || {})[entry.id]; if (!c) continue;
     const b = Object.assign({}, c.book, entry, { volumes: c.volumes, docs: c.docs, vol: {} });
     c.volumes.forEach(v => (b.vol[v.vol] = v));
@@ -66,25 +148,71 @@ async function boot() {
     b.kinds = [...new Set(b.docs.map(d => d.kind).filter(Boolean))];
     BOOKS.set(b.id, b);
   }
+  st.catLoading = false;
   route();
   loadTexts();
 }
-async function loadTexts() {
-  const jobs = [];
-  BOOKS.forEach(b => b.volumes.forEach(v => jobs.push([b, v.vol])));
-  st.textTotal = jobs.length; showLoad();
-  await Promise.all(jobs.map(([b, vol]) =>
-    loadScript('data/books/' + b.id + '/text/v' + pad(vol, 2) + '.js').then(() => {
-      const arr = ((window.TEXT || {})[b.id + ':' + vol]) || [];
-      arr.forEach(x => TEXT.set(b.id + ':' + x.id, x));
-      delete window.TEXT[b.id + ':' + vol];
-    }).catch(e => console.error('全文载入失败', e)).finally(() => { st.textDone++; showLoad(); })));
-  st.ready = true; showLoad(); matchCache.q = null;
-  const r = parseHash(); if (r.name === 'search' || r.name === 'doc') route();
+async function loadTexts(onlyJobs) {
+  TEXT_QUEUE.length = 0;
+  if (Array.isArray(onlyJobs) && onlyJobs.length) {
+    onlyJobs.forEach(j => TEXT_QUEUE.push(j));
+    st.textDone = Math.max(0, st.textTotal - TEXT_QUEUE.length);
+  } else {
+    BOOKS.forEach(b => b.volumes.forEach(v => TEXT_QUEUE.push([b, v.vol])));
+    st.textTotal = TEXT_QUEUE.length;
+    st.textDone = 0;
+  }
+  st.textFailed = [];
+  st.ready = false;
+  const curRoute = parseHash();
+  if (curRoute.name === 'doc') {
+    const curDoc = DOC.get(curRoute.uid);
+    if (curDoc) prioritizeVol(curDoc.book, curDoc.vol);
+  } else if (curRoute.name === 'vol') {
+    prioritizeVol(curRoute.book, curRoute.vol);
+  }
+  showLoad();
+  const CONCURRENCY = 3;
+  const worker = async () => {
+    while (TEXT_QUEUE.length) {
+      const job = TEXT_QUEUE.shift();
+      if (!job) break;
+      const [b, vol] = job;
+      const src = 'data/books/' + b.id + '/text/v' + pad(vol, 2) + '.js';
+      try {
+        await loadDataScript(src);
+        const arr = ((window.TEXT || {})[b.id + ':' + vol]) || [];
+        arr.forEach(x => TEXT.set(b.id + ':' + x.id, x));
+        if (window.TEXT) delete window.TEXT[b.id + ':' + vol];
+        st.textDone++;
+        if (rd && rd.d.book === b.id && rd.d.vol === vol && !rd.T && parseHash().name === 'doc') route();
+      } catch (e) {
+        console.error('全文载入失败', e);
+        st.textFailed.push(job);
+      } finally {
+        showLoad();
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, TEXT_QUEUE.length || 1) }, worker));
+  st.ready = st.textFailed.length === 0;
+  showLoad();
+  matchCache.q = null;
+  const r = parseHash();
+  if (r.name === 'search' || r.name === 'doc') route();
 }
 function showLoad() {
-  document.getElementById('loadstate').textContent =
-    st.ready ? '' : '全文载入中 ' + st.textDone + '/' + st.textTotal;
+  const el = document.getElementById('loadstate');
+  if (!el) return;
+  if (st.catLoading) { el.textContent = '目录载入中…'; return; }
+  if (st.ready) { el.textContent = ''; return; }
+  if (TEXT_QUEUE.length === 0 && st.textFailed.length > 0) {
+    el.innerHTML = `全文载入失败 ${st.textFailed.length} 卷 <a href="javascript:void(0)" id="retrytexts" style="color:inherit;text-decoration:underline">点此重试</a>`;
+    const btn = document.getElementById('retrytexts');
+    if (btn) btn.onclick = () => loadTexts(st.textFailed.slice());
+    return;
+  }
+  el.textContent = '全文载入中 ' + st.textDone + '/' + st.textTotal;
 }
 
 /* ---------- 检索语法 ----------
@@ -600,6 +728,7 @@ let rd = null; // 当前阅读状态
 function viewDoc(r) {
   const d = DOC.get(r.uid); if (!d) return notFound();
   const b = BOOKS.get(d.book), T = TEXT.get(d.uid), q = r.P.get('q') || '';
+  if (!T) prioritizeVol(d.book, d.vol);
   const clauses = parseQuery(q), hre = hiliteRe(clauses);
   const hits = T && hre ? mergeHits(allHits(hre, T.t, 2000)) : [];
   const parent = d.parent ? DOC.get(d.book + ':' + d.parent) : null;
@@ -706,9 +835,21 @@ function setScan(pdf) {
   pdf = Math.max(1, Math.min(v.pdf_pages, pdf)); rd.page = pdf;
   const img = document.getElementById('scanimg'), wrap = document.getElementById('scanwrap');
   wrap.querySelector('.noimg')?.remove(); img.style.display = '';
-  img.onerror = () => { img.style.display = 'none'; if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图缺失。</div>'); };
+  img.decoding = 'async';
+  const baseSrc = imgSrc(b, d.vol, pdf);
+  let retried = false;
+  img.onerror = () => {
+    if (!retried && CAN_FETCH_CACHE) {
+      retried = true;
+      setTimeout(() => { if (rd && rd.page === pdf) img.src = baseSrc + '?r=1'; }, 500);
+      return;
+    }
+    img.style.display = 'none';
+    if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图缺失。</div>');
+  };
   img.classList.remove('in'); img.onload = () => img.classList.add('in');
-  img.src = imgSrc(b, d.vol, pdf);
+  img.src = baseSrc;
+  if (pdf + 1 <= v.pdf_pages) { const nxt = new Image(); nxt.decoding = 'async'; nxt.src = imgSrc(b, d.vol, pdf + 1); }
   const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
   document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
   renderPageText(pdf);
