@@ -293,6 +293,16 @@ function viewHome() {
         </div>
       </div>
       <div class="advnote">说明：多行条件之间按左侧“与 / 或 / 非”组合；“模糊”可容忍扫描识别常见错字和繁简差异，“精确”只查原字。共收书 ${books.length} 种 ${books.reduce((n, b) => n + b.volumes.length, 0)} 卷，文件 ${fmt(DOCS.length)} 份。</div>
+      <div class="shelf">
+        <div class="shelf-h"><span>馆藏图书</span><a href="#/nav">全部书目 &gt;&gt;</a></div>
+        ${books.map(b => `<div class="shelf-book">
+          <div class="fanbox">${coverFan(b)}</div>
+          <div class="shelf-info"><a class="bk-title" href="#/book/${b.id}">${esc(b.title)}</a>
+            <div class="bk-meta"><span>${esc(b.publisher)}，${b.year}年</span><span>${b.volumes.length}卷</span><span>${b.yFrom}—${b.yTo}年</span><span>${fmt(b.docs.length)}份文件</span></div>
+            <p class="bk-desc">${esc(b.desc || '')}</p>
+            <div class="bk-links"><a href="#/book/${b.id}">本书简介</a><a href="#/search?b=${b.id}">浏览全部文件</a></div></div>
+        </div>`).join('')}
+      </div>
     </section>
   </div>`;
   const rows = document.getElementById('advrows');
@@ -340,6 +350,26 @@ function viewHome() {
     go(searchHash({ q, b, v, y, k: $q('[name=k]').value, m: exact ? 'exact' : '' }));
   }
   document.getElementById('advgo').onclick = doSearch;
+  bindFans($app);
+}
+
+/* ---------- 封面扇面 ---------- */
+function coverSrc(b, vol) { return b.cover ? b.cover.replace('{vv}', pad(vol, 2)) : ''; }
+function coverFan(b, size) {
+  const n = b.volumes.length, mid = (n - 1) / 2;
+  const items = b.volumes.map((v, i) => {
+    const src = coverSrc(b, v.vol), cap = `${volLabel(b, v.vol) || esc(b.title)}　${esc(rangeLabel(v.date_from, v.date_to))}　${fmt(v.doc_count)}份文件`;
+    return `<a class="fc" href="#/book/${b.id}/vol/${v.vol}" style="--o:${(i - mid).toFixed(1)};--z:${i}" data-cap="${cap}">`
+      + (src ? `<img src="${src}" alt="${volLabel(b, v.vol)}封面" loading="lazy" onerror="this.remove()">` : '')
+      + `<span class="fc-n">${b.volumes.length > 1 ? cn(v.vol) : ''}</span></a>`;
+  }).join('');
+  return `<div class="fan ${size || ''}" style="--n:${n}">${items}</div><div class="fan-cap">将鼠标移到封面上查看各卷，点击进入目录</div>`;
+}
+function bindFans(root) {
+  root.querySelectorAll('.fanbox').forEach(box => {
+    const cap = box.querySelector('.fan-cap'), def = cap.textContent;
+    box.querySelectorAll('.fc').forEach(a => { a.onmouseenter = () => { cap.textContent = a.dataset.cap; cap.classList.add('on'); }; a.onmouseleave = () => { cap.textContent = def; cap.classList.remove('on'); }; });
+  });
 }
 
 /* ---------- 文献导航：书架 ---------- */
@@ -350,6 +380,7 @@ function viewNav() {
   <div class="navpage">
       ${books.map(b => `
       <div class="bookrow">
+        <div class="fanbox sm">${coverFan(b, 'sm')}</div>
         <div class="bk-main">
           <a class="bk-title" href="#/book/${b.id}">${esc(b.title)}</a>
           <div class="bk-meta"><span>${esc(b.editor || '')}编</span><span>${esc(b.publisher)}，${b.year}年</span><span>${b.volumes.length}卷</span><span>${b.yFrom}—${b.yTo}年</span><span>${fmt(b.docs.length)}份文件</span></div>
@@ -359,6 +390,7 @@ function viewNav() {
         <div class="bk-links"><a href="#/book/${b.id}">简介</a><a href="#/search?b=${b.id}">浏览全部文件</a></div>
       </div>`).join('') || '<p class="empty">书目数据未载入。</p>'}
   </div>`;
+  bindFans($app);
 }
 
 /* ---------- 检索结果 ---------- */
@@ -641,6 +673,7 @@ function setScan(pdf) {
   const img = document.getElementById('scanimg'), wrap = document.getElementById('scanwrap');
   wrap.querySelector('.noimg')?.remove(); img.style.display = '';
   img.onerror = () => { img.style.display = 'none'; if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图缺失。</div>'); };
+  img.classList.remove('in'); img.onload = () => img.classList.add('in');
   img.src = imgSrc(b, d.vol, pdf);
   const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
   document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
