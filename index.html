@@ -161,10 +161,9 @@
     }
   }
 
-  let rafId = null, running = false;
+  let rafId = null;
   function play(delayMs) {
     if (rafId) cancelAnimationFrame(rafId);
-    running = true;
     applyFrame(0);
     const dur = 2650;
     const t0 = performance.now() + (delayMs || 0);
@@ -176,25 +175,24 @@
         rafId = requestAnimationFrame(step);
       } else {
         rafId = null;
-        running = false;
       }
     }
     rafId = requestAnimationFrame(step);
   }
 
+  const KEY = 'snnu_logo_morphed';
+  let seen = false;
+  try { seen = localStorage.getItem(KEY) === '1'; } catch {}
   const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const qp = new URLSearchParams(location.search);
   if (qp.has('morph')) {
     applyFrame(parseFloat(qp.get('morph')) || 0.55);
-  } else if (reduced) {
+  } else if (reduced || seen) {
     applyFrame(1);
   } else {
+    try { localStorage.setItem(KEY, '1'); } catch {}
     play(380);
   }
-
-  logo.addEventListener('mouseenter', () => {
-    if (!running && !reduced) play(0);
-  });
 })();
 </script>
 </body>
