@@ -428,3 +428,11 @@ body{background:var(--bg)}
 .rd-head h1 .s{font-size:21px}
 .rd-head .meta{font-size:15px;margin-top:4px}
 .rd-tools .ib{height:38px;padding:0 16px;font-size:15px}
+/* v15：标题下基本信息加深、加大，便于核对 */
+.hit .meta{font-size:15px;color:var(--ink2);margin:5px 0 8px}
+.hit .meta span:first-child,.hit .meta span:nth-child(2){color:var(--brick);font-weight:700}
+.hit .meta span+span:before{color:var(--brick2)}
+.snip .pg{font-size:13px;color:var(--brick);font-weight:700}
+.rd-head .meta{color:var(--ink2)}
+.rd-head .meta span:nth-child(2){color:var(--brick);font-weight:700}
+.toc td.d,.toc td.p{color:var(--ink2)}
