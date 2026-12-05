@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow, noarchive">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>文献书库</title>
+<link rel="stylesheet" href="style.css?v=3">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#/">文献书库</a>
+  <nav class="topnav">
+    <a href="#/" data-nav="home">书架</a>
+    <a href="#/help" data-nav="help">使用说明</a>
+  </nav>
+  <form class="topsearch" id="topsearch" autocomplete="off">
+    <input name="q" type="search" placeholder="在全部书中检索…" aria-label="检索全文">
+  </form>
+  <span class="loadstate" id="loadstate"></span>
+</header>
+<main id="app"></main>
+<div class="toast" id="toast"></div>
+<script src="data/library.js"></script>
+<script src="data/t2s.js"></script>
+<script src="app.js?v=3"></script>
+</body>
+</html>

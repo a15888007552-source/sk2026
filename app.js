@@ -1,0 +1,588 @@
+'use strict';
+/* 文献书库 · 离线全文检索。数据：data/library.js 登记各书；每本书 data/books/<id>/catalog.js + text/vNN.js；页面图 pages/<id>/vNN/PPPP.webp */
+
+const LIB = window.LIBRARY || { name: '文献书库', books: [] };
+const BOOKS = new Map();   // id -> book
+const DOCS = [];           // 全部文件（跨书）
+const DOC = new Map();     // uid -> doc
+const TEXT = new Map();    // uid -> {t, p}
+const st = { textDone: 0, textTotal: 0, ready: false };
+const PER_PAGE = 20;
+const $app = document.getElementById('app');
+
+/* ---------- 小工具 ---------- */
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const pad = (n, w) => String(n).padStart(w, '0');
+const fmt = n => n.toLocaleString('en-US');
+function cn(n) {
+  const d = '〇一二三四五六七八九';
+  if (n < 10) return d[n];
+  if (n < 20) return '十' + (n % 10 ? d[n % 10] : '');
+  return d[Math.floor(n / 10)] + '十' + (n % 10 ? d[n % 10] : '');
+}
+function loadScript(src) {
+  return new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = src; s.onload = res; s.onerror = () => rej(new Error(src));
+    document.head.appendChild(s);
+  });
+}
+function toast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1600);
+}
+function copy(text) {
+  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
+    () => toast('已复制'),
+    () => { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); toast('已复制'); });
+}
+const yearOf = d => (d.date_iso ? +d.date_iso.slice(0, 4) : null);
+function dateLabel(d) {
+  if (!d.date_iso) return d.date_text || '日期未详';
+  const [y, m, dd] = d.date_iso.split('-');
+  return y + '年' + (m ? +m + '月' : '') + (dd ? +dd + '日' : '');
+}
+function volLabel(b, v) { return b.volumes.length > 1 ? '第' + cn(v) + '卷' : ''; }
+function printed(b, vol, pdf) {
+  const v = b.vol[vol]; if (!v || v.offset == null) return null;
+  const n = pdf - v.offset; return n > 0 ? n : null;
+}
+function pageLabel(b, vol, pdf) { const n = printed(b, vol, pdf); return n ? '第' + n + '页' : 'PDF第' + pdf + '页'; }
+function pageAt(p, idx) { let pg = p[0][0]; for (const [pdf, off] of p) { if (off <= idx) pg = pdf; else break; } return pg; }
+function imgSrc(b, vol, pdf) { return 'pages/' + b.id + '/v' + pad(vol, 2) + '/' + pad(pdf, 4) + '.webp'; }
+
+/* ---------- 载入 ---------- */
+async function boot() {
+  for (const entry of LIB.books) {
+    try { await loadScript(entry.catalog); } catch (e) { console.error('目录载入失败', e); continue; }
+    const c = (window.BOOKCAT || {})[entry.id]; if (!c) continue;
+    const b = Object.assign({}, c.book, entry, { volumes: c.volumes, docs: c.docs, vol: {} });
+    c.volumes.forEach(v => (b.vol[v.vol] = v));
+    b.pages = c.volumes.reduce((s, v) => s + v.pdf_pages, 0);
+    b.docs.forEach((d, i) => { d.book = b.id; d.uid = b.id + ':' + d.id; d.i = i; DOCS.push(d); DOC.set(d.uid, d); });
+    const ys = b.docs.map(yearOf).filter(Boolean);
+    b.yFrom = Math.min(...ys); b.yTo = Math.max(...ys);
+    b.kinds = [...new Set(b.docs.map(d => d.kind).filter(Boolean))];
+    BOOKS.set(b.id, b);
+  }
+  route();
+  loadTexts();
+}
+async function loadTexts() {
+  const jobs = [];
+  BOOKS.forEach(b => b.volumes.forEach(v => jobs.push([b, v.vol])));
+  st.textTotal = jobs.length; showLoad();
+  await Promise.all(jobs.map(([b, vol]) =>
+    loadScript('data/books/' + b.id + '/text/v' + pad(vol, 2) + '.js').then(() => {
+      const arr = ((window.TEXT || {})[b.id + ':' + vol]) || [];
+      arr.forEach(x => TEXT.set(b.id + ':' + x.id, x));
+      delete window.TEXT[b.id + ':' + vol];
+    }).catch(e => console.error('全文载入失败', e)).finally(() => { st.textDone++; showLoad(); })));
+  st.ready = true; showLoad(); matchCache.q = null;
+  const r = parseHash(); if (r.name === 'search' || r.name === 'doc') route();
+}
+function showLoad() {
+  document.getElementById('loadstate').textContent =
+    st.ready ? '' : '全文载入中 ' + st.textDone + '/' + st.textTotal;
+}
+
+/* ---------- 检索语法 ----------
+   空格 = 并且；A|B = 或者；-词 = 不含；标题:词 = 只查标题。
+   繁体自动转简体；字间允许空白/间隔点；日/曰、已/己 互通（扫描识别常混）。 */
+const VAR = { '日': '日曰', '曰': '日曰', '已': '已己', '己': '已己' };
+const GAP = '[\\s•·・]*';
+// 繁简不做替换，而是互相包含：输入「乾县」仍能命中原文的「乾」；输入「陕」也能命中识别成「陝」的字。
+const S2T = {};
+Object.entries(window.T2S || {}).forEach(([t, s]) => { (S2T[s] = S2T[s] || new Set()).add(t); });
+const toSimp = s => s;
+const reEsc = c => c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function charRe(c) {
+  const set = new Set([c, ...(VAR[c] || '')]);
+  const s = (window.T2S || {})[c]; if (s) { set.add(s); (S2T[s] || []).forEach(x => set.add(x)); }
+  (S2T[c] || []).forEach(x => set.add(x));
+  return set.size > 1 ? '[' + [...set].map(reEsc).join('') + ']' : reEsc(c);
+}
+const termRe = t => [...t].map(charRe).join(GAP);
+function parseQuery(q) {
+  return (q || '').trim().split(/\s+/).filter(Boolean).map(tok => {
+    let neg = false, field = 'all';
+    if (tok[0] === '-' && tok.length > 1) { neg = true; tok = tok.slice(1); }
+    const m = tok.match(/^(标题|t)[:：](.*)$/); if (m) { field = 'title'; tok = m[2]; }
+    const alts = tok.split('|').map(s => toSimp(s.trim())).filter(Boolean);
+    if (!alts.length) return null;
+    const src = alts.map(termRe).join('|');
+    return { neg, field, alts, src, re: new RegExp(src, 'g') };
+  }).filter(Boolean);
+}
+function countRe(re, s, cap) { re.lastIndex = 0; let n = 0, m; while ((m = re.exec(s)) && n < cap) { n++; if (!m[0].length) re.lastIndex++; } return n; }
+function allHits(re, s, cap) { const out = []; re.lastIndex = 0; let m; while ((m = re.exec(s)) && out.length < cap) { out.push([m.index, m[0].length]); if (!m[0].length) re.lastIndex++; } return out; }
+function hiliteRe(clauses) { const pos = clauses.filter(c => !c.neg); return pos.length ? new RegExp(pos.map(c => c.src).join('|'), 'g') : null; }
+function hilite(str, re) {
+  if (!re) return esc(str);
+  let out = '', last = 0; re.lastIndex = 0; let m;
+  while ((m = re.exec(str))) { if (!m[0].length) { re.lastIndex++; continue; } out += esc(str.slice(last, m.index)) + '<mark>' + esc(m[0]) + '</mark>'; last = m.index + m[0].length; }
+  return out + esc(str.slice(last));
+}
+
+/* 按 q 匹配全部文件（不含筛选），结果缓存 */
+const matchCache = { q: null, list: null };
+function matchAll(q) {
+  if (matchCache.q === q && matchCache.list) return matchCache.list;
+  const clauses = parseQuery(q), hre = hiliteRe(clauses), list = [];
+  for (const d of DOCS) {
+    if (!clauses.length) { list.push({ d, score: 0, hits: [] }); continue; }
+    const T = (TEXT.get(d.uid) || {}).t || '';
+    let ok = true, score = 0;
+    for (const c of clauses) {
+      const inTitle = countRe(c.re, d.title, 5);
+      const n = c.field === 'title' ? inTitle : countRe(c.re, T, 2000);
+      const found = n > 0 || inTitle > 0;
+      if (c.neg ? found : !found) { ok = false; break; }
+      if (!c.neg) score += n + inTitle * 30;
+    }
+    if (ok) list.push({ d, score, hits: hre ? allHits(hre, T, 400) : [] });
+  }
+  matchCache.q = q; matchCache.list = list;
+  return list;
+}
+
+/* ---------- 路由 ---------- */
+function parseHash() {
+  const h = decodeURIComponent(location.hash.slice(1) || '/');
+  const [path, qs] = h.split('?');
+  const P = new URLSearchParams(qs || '');
+  const seg = path.split('/').filter(Boolean);
+  if (!seg.length) return { name: 'home', P };
+  if (seg[0] === 'search') return { name: 'search', P };
+  if (seg[0] === 'help') return { name: 'help', P };
+  if (seg[0] === 'book' && seg[2] === 'vol') return { name: 'vol', book: seg[1], vol: +seg[3], P };
+  if (seg[0] === 'book') return { name: 'book', book: seg[1], P };
+  if (seg[0] === 'doc') return { name: 'doc', uid: seg[1], P };
+  return { name: 'home', P };
+}
+function go(hash) { location.hash = hash; }
+function searchHash(o) {
+  const P = new URLSearchParams();
+  for (const [k, v] of Object.entries(o)) if (v !== '' && v != null) P.set(k, v);
+  return '#/search?' + P.toString();
+}
+window.addEventListener('hashchange', route);
+function route() {
+  const r = parseHash();
+  document.body.className = 'is-' + r.name;
+  document.querySelectorAll('.topnav a').forEach(a => a.classList.toggle('on',
+    (a.dataset.nav === 'home' && ['home', 'book', 'vol'].includes(r.name)) || a.dataset.nav === r.name));
+  const ts = document.querySelector('#topsearch input'); if (ts && r.name !== 'search') ts.value = '';
+  if (r.name !== 'doc') window.scrollTo(0, 0);
+  ({ home: viewHome, search: viewSearch, book: viewBook, vol: viewVol, doc: viewDoc, help: viewHelp })[r.name](r);
+}
+document.getElementById('topsearch').addEventListener('submit', e => {
+  e.preventDefault(); const q = e.target.q.value.trim(); go(searchHash({ q }));
+});
+
+/* ---------- 检索框（首页与书页共用） ---------- */
+function searchBox(bookId) {
+  const b = bookId ? BOOKS.get(bookId) : null;
+  const kinds = [...new Set([...BOOKS.values()].flatMap(x => x.kinds))];
+  const bookOpts = [...BOOKS.values()].map(x => `<option value="${x.id}"${x.id === bookId ? ' selected' : ''}>${esc(x.title)}</option>`).join('');
+  return `
+  <form class="bigsearch" id="bigsearch" autocomplete="off">
+    <input name="q" type="search" placeholder="${b ? '在本书中检索全文…' : '检索全部书的全文，例如：救国公粮'}" autofocus>
+    <button class="btn">检索</button>
+  </form>
+  <div class="hints">
+    <a class="advtoggle" id="advtoggle">高级检索</a><span class="sep">|</span>
+    <span>多个词用空格隔开表示同时出现；繁体、简体均可输入</span>
+  </div>
+  <div class="adv" id="adv">
+    <div id="advrows"></div>
+    <div class="limits">
+      <label>范围 <select name="b"><option value="">全部书</option>${bookOpts}</select></label>
+      <label>年份 <input name="y1" size="5" placeholder="起"> — <input name="y2" size="5" placeholder="止"></label>
+      <label>文种 <select name="k"><option value="">不限</option>${kinds.map(k => `<option>${esc(k)}</option>`).join('')}</select></label>
+    </div>
+    <div class="foot">
+      <button type="button" class="ib" id="addrow">＋ 增加一行</button>
+      <button type="button" class="btn sm" id="advgo">检索</button>
+    </div>
+  </div>`;
+}
+function bindSearchBox(bookId) {
+  const f = document.getElementById('bigsearch');
+  f.addEventListener('submit', e => { e.preventDefault(); go(searchHash({ q: f.q.value.trim(), b: bookId || '' })); });
+  const adv = document.getElementById('adv'), rows = document.getElementById('advrows');
+  const addRow = first => {
+    const div = document.createElement('div'); div.className = 'row';
+    div.innerHTML = (first ? '<select class="op" disabled><option>　　</option></select>'
+      : '<select class="op"><option value="and">并且</option><option value="or">或者</option><option value="not">不含</option></select>')
+      + '<select class="fd"><option value="all">全文</option><option value="title">标题</option></select>'
+      + '<input class="term" placeholder="检索词">' + (first ? '<span class="x"></span>' : '<button type="button" class="x" title="删除">×</button>');
+    const x = div.querySelector('button.x'); if (x) x.onclick = () => div.remove();
+    rows.appendChild(div);
+  };
+  document.getElementById('advtoggle').onclick = () => { adv.classList.toggle('open'); if (!rows.children.length) { addRow(true); addRow(false); } };
+  document.getElementById('addrow').onclick = () => addRow(false);
+  document.getElementById('advgo').onclick = () => {
+    const toks = [];
+    rows.querySelectorAll('.row').forEach((r, i) => {
+      const term = r.querySelector('.term').value.replace(/\s+/g, ''); if (!term) return;
+      const op = i ? r.querySelector('.op').value : 'and';
+      const pre = r.querySelector('.fd').value === 'title' ? '标题:' : '';
+      if (op === 'or' && toks.length) toks[toks.length - 1] += '|' + term;
+      else toks.push((op === 'not' ? '-' : '') + pre + term);
+    });
+    const y1 = adv.querySelector('[name=y1]').value.trim(), y2 = adv.querySelector('[name=y2]').value.trim();
+    go(searchHash({ q: toks.join(' '), b: adv.querySelector('[name=b]').value, y: (y1 || y2) ? (y1 || '0') + '-' + (y2 || '9999') : '', k: adv.querySelector('[name=k]').value }));
+  };
+  if (bookId) adv.querySelector('[name=b]').value = bookId;
+}
+
+/* ---------- 首页：书架 ---------- */
+function viewHome() {
+  const books = [...BOOKS.values()];
+  const nDocs = DOCS.length, nPages = books.reduce((s, b) => s + b.pages, 0), nVols = books.reduce((s, b) => s + b.volumes.length, 0);
+  $app.innerHTML = `
+  <div class="home">
+    <h1>${esc(LIB.name)}</h1>
+    <p class="facts"><span>收书 ${books.length} 种 ${nVols} 册</span><span>文件 ${fmt(nDocs)} 份</span><span>${fmt(nPages)} 页</span><span>仅供内部研究使用</span></p>
+    ${searchBox()}
+    <section class="shelf">
+      <h2 class="sec-h">书架</h2>
+      ${books.map(b => `
+      <div class="bookrow">
+        <div class="bk-main">
+          <a class="bk-title" href="#/book/${b.id}">${esc(b.title)}</a>
+          <div class="bk-meta"><span>${esc(b.editor || '')}编</span><span>${esc(b.publisher)}，${b.year}年</span><span>${b.volumes.length}卷</span><span>${b.yFrom}—${b.yTo}年</span><span>${fmt(b.docs.length)}份文件</span></div>
+          <p class="bk-desc">${esc(b.desc || '')}</p>
+        </div>
+        <div class="bk-links"><a href="#/book/${b.id}">简介</a><a href="#/book/${b.id}/vol/${b.volumes[0].vol}">目录</a><a href="#/search?b=${b.id}">浏览全部</a></div>
+      </div>`).join('') || '<p class="empty">书目数据未载入。</p>'}
+    </section>
+  </div>`;
+  bindSearchBox();
+}
+
+/* ---------- 检索结果 ---------- */
+function viewSearch(r) {
+  const P = r.P, q = P.get('q') || '', b = P.get('b') || '', v = +P.get('v') || 0, y = P.get('y') || '', k = P.get('k') || '';
+  const sort = P.get('s') || (q ? 'rel' : 'time'), page = +P.get('p') || 1;
+  document.querySelector('#topsearch input').value = q;
+  const clauses = parseQuery(q);
+  if (clauses.length && !st.ready) {
+    $app.innerHTML = `<div class="results"><div></div><div class="empty">正在载入全文（${st.textDone}/${st.textTotal}），稍候自动出结果…</div></div>`;
+    return;
+  }
+  const all = matchAll(q);
+  const [y1, y2] = y ? (y.includes('-') ? y.split('-').map(Number) : [+y, +y]) : [0, 0];
+  const pass = (x, skip) => {
+    const d = x.d;
+    if (skip !== 'b' && b && d.book !== b) return false;
+    if (skip !== 'v' && b && v && d.vol !== v) return false;
+    if (skip !== 'y' && y) { const yy = yearOf(d); if (!yy || yy < y1 || yy > y2) return false; }
+    if (skip !== 'k' && k && d.kind !== k) return false;
+    return true;
+  };
+  const res = all.filter(x => pass(x));
+  if (sort === 'rel') res.sort((a, c) => c.score - a.score || cmpTime(a.d, c.d)); else res.sort((a, c) => cmpTime(a.d, c.d));
+  const counts = (key, fn) => { const m = new Map(); all.forEach(x => { if (pass(x, key)) { const kk = fn(x.d); if (kk != null) m.set(kk, (m.get(kk) || 0) + 1); } }); return m; };
+  const link = o => searchHash(Object.assign({ q, b, v: v || '', y, k, s: P.get('s') || '' }, o, o.p ? {} : { p: '' }));
+
+  // 分面
+  const fb = counts('b', d => d.book);
+  const facetBooks = BOOKS.size > 1 || b ? facet('书', [...BOOKS.values()].map(x => [x.id, x.short || x.title, fb.get(x.id) || 0]), b, id => link({ b: id === b ? '' : id, v: '' })) : '';
+  let facetVol = '';
+  if (b) { const bk = BOOKS.get(b), fv = counts('v', d => d.vol); facetVol = facet('卷', bk.volumes.map(x => [x.vol, '第' + cn(x.vol) + '卷', fv.get(x.vol) || 0]), v, id => link({ v: id === v ? '' : id })); }
+  const fy = counts('y', yearOf);
+  const years = [...fy.keys()].sort((a, c) => a - c);
+  const facetYear = facet('年份', years.map(yy => [yy, yy + '年', fy.get(yy)]), y && y1 === y2 ? y1 : null, id => link({ y: String(id) === y ? '' : id }));
+  const fk = counts('k', d => d.kind);
+  const facetKind = facet('文种', [...fk.entries()].sort((a, c) => c[1] - a[1]).map(([kk, n]) => [kk, kk, n]), k, id => link({ k: id === k ? '' : id }));
+
+  const chips = [];
+  if (b) chips.push(['范围：' + BOOKS.get(b).title, link({ b: '', v: '' })]);
+  if (v) chips.push(['第' + cn(v) + '卷', link({ v: '' })]);
+  if (y) chips.push(['年份：' + (y1 === y2 ? y1 : (y1 || '') + '—' + (y2 === 9999 ? '' : y2)), link({ y: '' })]);
+  if (k) chips.push(['文种：' + k, link({ k: '' })]);
+
+  const pages = Math.max(1, Math.ceil(res.length / PER_PAGE)), cur = Math.min(page, pages);
+  const slice = res.slice((cur - 1) * PER_PAGE, cur * PER_PAGE);
+  const hre = hiliteRe(clauses);
+  $app.innerHTML = `
+  <div class="results">
+    <aside class="facets">${facetBooks}${facetVol}${facetYear}${facetKind}</aside>
+    <section>
+      <div class="reshead">
+        <span class="count">${q ? '检索“' + esc(q) + '”，' : ''}共 <b class="num">${fmt(res.length)}</b> 份文件</span>
+        <span class="chips">${chips.map(([t, h]) => `<a class="chip" href="${h}" title="取消此条件">${esc(t)}</a>`).join('')}</span>
+        <span class="sort">排序${q ? `<a href="${link({ s: 'rel' })}" class="${sort === 'rel' ? 'on' : ''}">相关度</a>` : ''}<a href="${link({ s: 'time' })}" class="${sort === 'time' ? 'on' : ''}">时间</a></span>
+      </div>
+      ${slice.length ? slice.map(x => hitHtml(x, q, hre)).join('') : '<div class="empty">没有找到符合条件的文件。可以减少检索词，或去掉左侧的筛选条件。</div>'}
+      ${pager(cur, pages, n => link({ p: n }))}
+    </section>
+  </div>`;
+}
+function cmpTime(a, c) {
+  return (a.date_iso || '9999').localeCompare(c.date_iso || '9999') || a.book.localeCompare(c.book) || a.vol - c.vol || a.i - c.i;
+}
+function facet(title, items, on, href) {
+  items = items.filter(it => it[2] > 0 || String(it[0]) === String(on));
+  if (!items.length) return '';
+  return `<div class="facet"><h3>${title}${on != null && on !== '' && on !== 0 ? `<a href="${href(on)}">清除</a>` : ''}</h3>${items.map(([id, label, n]) =>
+    `<a class="fi${String(id) === String(on) ? ' on' : ''}" href="${href(id)}"><span>${esc(label)}</span><span class="c num">${fmt(n)}</span></a>`).join('')}</div>`;
+}
+function pager(cur, pages, href) {
+  if (pages <= 1) return '';
+  const nums = new Set([1, pages, cur - 2, cur - 1, cur, cur + 1, cur + 2].filter(n => n >= 1 && n <= pages));
+  let out = '', prev = 0;
+  [...nums].sort((a, c) => a - c).forEach(n => { if (n - prev > 1) out += '<span>…</span>'; out += n === cur ? `<span class="on num">${n}</span>` : `<a class="num" href="${href(n)}">${n}</a>`; prev = n; });
+  return `<nav class="pager">${cur > 1 ? `<a href="${href(cur - 1)}">上一页</a>` : ''}${out}${cur < pages ? `<a href="${href(cur + 1)}">下一页</a>` : ''}</nav>`;
+}
+function hitHtml(x, q, hre) {
+  const d = x.d, b = BOOKS.get(d.book), T = TEXT.get(d.uid);
+  const qs = q ? '?q=' + encodeURIComponent(q) : '';
+  const meta = [BOOKS.size > 1 ? b.short || b.title : '', volLabel(b, d.vol), pageLabel(b, d.vol, d.pdf_start), dateLabel(d), d.kind && d.kind !== '其他' ? d.kind : '']
+    .filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
+  let snips = '';
+  if (T && x.hits.length) {
+    const wins = []; let end = -1;
+    x.hits.forEach(([a, len], hi) => { if (a >= end && wins.length < 2) { wins.push([a, len, hi]); end = a + len + 60; } });
+    snips = wins.map(([a, len, hi]) => {
+      const s = Math.max(0, a - 40), e = Math.min(T.t.length, a + len + 50);
+      const txt = T.t.slice(s, e).replace(/\n/g, ' ');
+      return `<a class="snip" href="#/doc/${d.uid}?q=${encodeURIComponent(q)}&h=${hi}"><span class="pg">${pageLabel(b, d.vol, pageAt(T.p, a))}</span>${s > 0 ? '…' : ''}${hilite(txt, hre)}${e < T.t.length ? '…' : ''}</a>`;
+    }).join('');
+    if (x.hits.length > wins.length) snips += `<div class="more">本文共 ${x.hits.length >= 400 ? '400+' : x.hits.length} 处命中</div>`;
+  }
+  return `<div class="hit"><a class="t" href="#/doc/${d.uid}${qs}">${titleHtml(d, hre)}</a><div class="meta">${meta}</div>${snips}</div>`;
+}
+function titleHtml(d, hre) {
+  const main = d.main || d.title;
+  return hilite(main, hre) + (d.sub ? '<span class="s">——' + hilite(d.sub, hre) + '</span>' : '');
+}
+
+/* ---------- 书的简介页 ---------- */
+function viewBook(r) {
+  const b = BOOKS.get(r.book); if (!b) return notFound();
+  const paras = introParas(b.intro_text || '');
+  $app.innerHTML = `
+  <div class="about">
+    <div>
+      <div class="crumb"><a href="#/">书架</a> / ${esc(b.title)}</div>
+      <h1>${esc(b.title)}</h1>
+      <p class="lead">${esc(b.desc || '')}</p>
+      ${searchBox(b.id)}
+      <h2>各卷一览</h2>
+      <table><thead><tr><th>卷次</th><th>收录时间</th><th class="r">文件</th><th class="r">页数</th></tr></thead><tbody>
+      ${b.volumes.map(v => `<tr class="rowlink" data-href="#/book/${b.id}/vol/${v.vol}"><td><a href="#/book/${b.id}/vol/${v.vol}">第${cn(v.vol)}卷</a></td><td>${esc(rangeLabel(v.date_from, v.date_to))}${(v.missing || []).length ? '（扫描件缺卷末' + v.missing.length + '份）' : ''}</td><td class="r num">${fmt(v.doc_count)}</td><td class="r num">${fmt(v.pdf_pages)}</td></tr>`).join('')}
+      </tbody></table>
+      ${paras.length ? `<h2>编辑说明（原书）</h2><div class="note">${paras.map(p => `<p>${esc(p)}</p>`).join('')}</div>` : ''}
+    </div>
+    <aside>
+      <dl>
+        <dt>书名</dt><dd>${esc(b.title)}</dd>
+        ${b.series ? `<dt>丛书</dt><dd>${esc(b.series)}</dd>` : ''}
+        ${b.editor ? `<dt>编者</dt><dd>${esc(b.editor)}</dd>` : ''}
+        <dt>出版</dt><dd>${esc(b.place ? b.place + '：' : '')}${esc(b.publisher)}，${b.year}年</dd>
+        <dt>规模</dt><dd>${b.volumes.length}卷，<span class="num">${fmt(b.docs.length)}</span>份文件，<span class="num">${fmt(b.pages)}</span>页</dd>
+        <dt>收录时间</dt><dd>${b.yFrom}—${b.yTo}年</dd>
+        <dt>说明</dt><dd>文字由扫描件自动识别，个别字可能有误；引用请以原书扫描页为准（阅读页右侧）。</dd>
+      </dl>
+    </aside>
+  </div>`;
+  bindSearchBox(b.id);
+  $app.querySelectorAll('tr.rowlink').forEach(tr => tr.onclick = e => { if (e.target.tagName !== 'A') go(tr.dataset.href); });
+}
+function rangeLabel(a, c) {
+  const f = s => { if (!s) return '?'; const [y, m] = s.split('-'); return y + (m ? '.' + +m : ''); };
+  return f(a) + '—' + f(c);
+}
+function introParas(raw) {
+  const lines = raw.split('\n').map(s => s.trim()).filter(Boolean);
+  if (!lines.length) return [];
+  const max = Math.max(...lines.map(l => l.length));
+  const out = []; let cur = '';
+  lines.forEach(l => { cur += l; if (/[。：！？]$/.test(l) && l.length < max * 0.85) { out.push(cur); cur = ''; } });
+  if (cur) out.push(cur);
+  return out.filter(p => !/^编辑说明$/.test(p));
+}
+
+/* ---------- 卷目录 ---------- */
+function viewVol(r) {
+  const b = BOOKS.get(r.book); if (!b || !b.vol[r.vol]) return notFound();
+  const v = b.vol[r.vol], docs = b.docs.filter(d => d.vol === r.vol);
+  let lastSec = null;
+  const rows = docs.map(d => {
+    let sec = '';
+    if (d.section !== lastSec) { if (d.section) sec = `<tr class="sec"><td colspan="4">${esc(d.section)}</td></tr>`; lastSec = d.section; }
+    return sec + `<tr class="${d.parent ? 'att' : ''}"><td class="d">${esc(d.date_inherited ? '' : dateLabel(d))}</td><td class="t"><a href="#/doc/${d.uid}">${titleHtml(d)}</a></td><td class="k">${esc(d.kind && d.kind !== '其他' ? d.kind : '')}</td><td class="p num">${printed(b, d.vol, d.pdf_start) || ''}</td></tr>`;
+  }).join('');
+  $app.innerHTML = `
+  <div class="volview">
+    <nav class="vlist"><div class="crumb"><a href="#/">书架</a> / <a href="#/book/${b.id}">${esc(b.short || b.title)}</a></div>
+      ${b.volumes.map(x => `<a href="#/book/${b.id}/vol/${x.vol}" class="${x.vol === r.vol ? 'on' : ''}">第${cn(x.vol)}卷<small>${esc(rangeLabel(x.date_from, x.date_to))}</small></a>`).join('')}
+    </nav>
+    <section>
+      <div class="volhead"><h1>${esc(b.title)} · 第${cn(r.vol)}卷</h1>
+        <p>${esc(rangeLabel(v.date_from, v.date_to))} · ${fmt(v.doc_count)}份文件 · ${fmt(v.pdf_pages)}页 · <a href="#/search?b=${b.id}&v=${r.vol}" class="lk">在本卷中检索</a></p></div>
+      <table class="toc"><tbody>${rows}${(v.missing || []).length ? `<tr class="sec"><td colspan="4">以下${v.missing.length}份文件原书目录有列，但本扫描件缺页，暂无正文</td></tr>` + v.missing.map(m => `<tr class="miss${m.parent ? ' att' : ''}"><td class="d">${esc(m.parent ? '' : dateLabel(m))}</td><td class="t">${esc(m.main || m.title)}${m.sub ? `<span class="s">——${esc(m.sub)}</span>` : ''}</td><td class="k"></td><td class="p">缺页</td></tr>`).join('') : ''}</tbody></table>
+    </section>
+  </div>`;
+}
+
+/* ---------- 阅读页 ---------- */
+let rd = null; // 当前阅读状态
+function viewDoc(r) {
+  const d = DOC.get(r.uid); if (!d) return notFound();
+  const b = BOOKS.get(d.book), T = TEXT.get(d.uid), q = r.P.get('q') || '';
+  const clauses = parseQuery(q), hre = hiliteRe(clauses);
+  const hits = T && hre ? mergeHits(allHits(hre, T.t, 2000)) : [];
+  const parent = d.parent ? DOC.get(d.book + ':' + d.parent) : null;
+  const kids = b.docs.filter(x => x.parent === d.id);
+  const prev = b.docs[d.i - 1], next = b.docs[d.i + 1];
+  const qs = q ? '?q=' + encodeURIComponent(q) : '';
+  const endPrinted = printed(b, d.vol, d.pdf_end), startPrinted = printed(b, d.vol, d.pdf_start);
+  const pages = startPrinted ? (endPrinted && endPrinted !== startPrinted ? '第' + startPrinted + '—' + endPrinted + '页' : '第' + startPrinted + '页') : 'PDF第' + d.pdf_start + '页';
+  const back = q ? searchHash({ q }) : '#/book/' + b.id + '/vol/' + d.vol;
+  $app.innerHTML = `
+  <div class="reader">
+    <div class="rd-head">
+      <div class="crumb"><a href="${back}">← ${q ? '返回检索结果' : '返回目录'}</a>　<a href="#/book/${b.id}">${esc(b.title)}</a> / <a href="#/book/${b.id}/vol/${d.vol}">${volLabel(b, d.vol) || '目录'}</a>${parent ? ` / 附于 <a href="#/doc/${parent.uid}${qs}">${esc(parent.main || parent.title)}</a>` : ''}</div>
+      <div>
+        <h1>${esc(d.main || d.title)}${d.sub ? `<span class="s">——${esc(d.sub)}</span>` : ''}</h1>
+        <div class="meta"><span>${esc(dateLabel(d))}${d.date_inherited ? '（随主件）' : ''}</span><span>${esc(volLabel(b, d.vol))}${esc(pages)}</span>${d.kind && d.kind !== '其他' ? `<span>${esc(d.kind)}</span>` : ''}</div>
+      </div>
+      <div class="rd-tools">
+        ${hits.length ? `<span class="hitnav"><button class="ib" id="hprev" title="上一处">‹</button><span id="hpos" class="num"></span><button class="ib" id="hnext" title="下一处">›</button></span>` : ''}
+        <button class="ib" id="cite">引用</button>
+        <button class="ib" id="copytext">复制全文</button>
+        <button class="ib" id="dprev" ${prev ? '' : 'disabled'} title="${prev ? esc(prev.title) : ''}">上一份</button>
+        <button class="ib" id="dnext" ${next ? '' : 'disabled'} title="${next ? esc(next.title) : ''}">下一份</button>
+      </div>
+    </div>
+    <div class="rd-body">
+      <div class="rd-text" id="rdtext"><div class="inner">
+        ${T ? textHtml(T, hits, b, d.vol) : `<p class="notext">${st.ready ? '本文件没有可用的文字，请看右侧原书扫描页。' : '全文载入中…'}</p>`}
+        ${kids.length ? `<div class="attach">本件附件：${kids.map(k => `<a href="#/doc/${k.uid}${qs}">${esc(k.title)}</a>`).join('')}</div>` : ''}
+      </div></div>
+      <div class="rd-scan">
+        <div class="scanbar"><button class="ib" id="pprev">‹</button><span class="pl num" id="plabel"></span><button class="ib" id="pnext">›</button><span class="grow"></span><button class="ib" id="zoom">放大</button><button class="ib" id="openimg">新窗口打开</button></div>
+        <div class="scanwrap" id="scanwrap"><img id="scanimg" alt="原书扫描页"></div>
+      </div>
+    </div>
+  </div>`;
+  rd = { d, b, page: d.pdf_start, hits, cur: -1, follow: true };
+  setScan(d.pdf_start);
+  const $ = id => document.getElementById(id);
+  $('pprev').onclick = () => { rd.follow = false; setScan(rd.page - 1); };
+  $('pnext').onclick = () => { rd.follow = false; setScan(rd.page + 1); };
+  $('zoom').onclick = e => { const w = $('scanwrap'); w.classList.toggle('zoom'); e.target.textContent = w.classList.contains('zoom') ? '适应宽度' : '放大'; };
+  $('openimg').onclick = () => window.open(imgSrc(b, d.vol, rd.page), '_blank');
+  $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);
+  $('dnext').onclick = () => next && go('#/doc/' + next.uid + qs);
+  $('cite').onclick = () => citeDialog(d, b);
+  $('copytext').onclick = () => T && copy(d.title + '\n\n' + T.t + '\n\n' + citeStrings(d, b)[1]);
+  $('rdtext').querySelectorAll('.pgm').forEach(m => m.onclick = () => { rd.follow = false; setScan(+m.dataset.pdf); });
+  if (hits.length) {
+    $('hprev').onclick = () => gotoHit(rd.cur - 1);
+    $('hnext').onclick = () => gotoHit(rd.cur + 1);
+    gotoHit(Math.min(+r.P.get('h') || 0, hits.length - 1));
+  }
+  // 文字滚动时，右侧扫描页跟随
+  const box = $('rdtext');
+  box.addEventListener('scroll', () => {
+    if (!rd.follow) { rd.follow = true; return; }
+    const top = box.getBoundingClientRect().top + 80; let pg = d.pdf_start;
+    box.querySelectorAll('.pgm').forEach(m => { if (m.getBoundingClientRect().top < top) pg = +m.dataset.pdf; });
+    if (pg !== rd.page) setScan(pg);
+  }, { passive: true });
+}
+function mergeHits(h) { const out = []; h.forEach(([a, l]) => { const last = out[out.length - 1]; if (last && a <= last[0] + last[1]) last[1] = Math.max(last[1], a + l - last[0]); else out.push([a, l]); }); return out; }
+function textHtml(T, hits, b, vol) {
+  const t = T.t, ev = [];
+  T.p.forEach(([pdf, off], i) => ev.push([off, 1, pdf, i]));
+  hits.forEach(([a, l], i) => { ev.push([a, 2, i]); ev.push([a + l, 0, i]); });
+  ev.sort((x, y) => x[0] - y[0] || x[1] - y[1]);   // 同一位置：先关 mark，再页码，再开 mark
+  let html = '<p>', pos = 0, inMark = null;
+  const emit = s => s.split('\n').forEach((part, i) => {
+    if (i) html += (inMark !== null ? '</mark>' : '') + '</p><p>' + (inMark !== null ? `<mark data-h="${inMark}">` : '');
+    html += esc(part);
+  });
+  for (const e of ev) {
+    if (e[0] > pos) { emit(t.slice(pos, e[0])); pos = e[0]; }
+    if (e[1] === 1) html += `<span class="pgm" data-pdf="${e[2]}" title="对照原书此页">${pageLabel(b, vol, e[2])}</span>`;
+    else if (e[1] === 2) { html += `<mark data-h="${e[2]}">`; inMark = e[2]; }
+    else { html += '</mark>'; inMark = null; }
+  }
+  emit(t.slice(pos));
+  return (html + '</p>').replace(/<p>\s*<\/p>/g, '');
+}
+function gotoHit(i) {
+  if (!rd || !rd.hits.length) return;
+  i = (i + rd.hits.length) % rd.hits.length; rd.cur = i;
+  document.querySelectorAll('#rdtext mark.cur').forEach(m => m.classList.remove('cur'));
+  const ms = document.querySelectorAll(`#rdtext mark[data-h="${i}"]`);
+  ms.forEach(m => m.classList.add('cur'));
+  if (ms[0]) { rd.follow = false; ms[0].scrollIntoView({ block: 'center' }); }
+  const T = TEXT.get(rd.d.uid); if (T) setScan(pageAt(T.p, rd.hits[i][0]));
+  document.getElementById('hpos').textContent = (i + 1) + ' / ' + rd.hits.length;
+}
+function setScan(pdf) {
+  const { b, d } = rd, v = b.vol[d.vol];
+  pdf = Math.max(1, Math.min(v.pdf_pages, pdf)); rd.page = pdf;
+  const img = document.getElementById('scanimg'), wrap = document.getElementById('scanwrap');
+  wrap.querySelector('.noimg')?.remove(); img.style.display = '';
+  img.onerror = () => { img.style.display = 'none'; if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图还没有生成。</div>'); };
+  img.src = imgSrc(b, d.vol, pdf);
+  document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf);
+  document.querySelectorAll('#rdtext .pgm').forEach(m => m.classList.toggle('on', +m.dataset.pdf === pdf));
+}
+function citeStrings(d, b) {
+  const p1 = printed(b, d.vol, d.pdf_start), p2 = printed(b, d.vol, d.pdf_end);
+  const pp = p1 ? (p2 && p2 !== p1 ? p1 + '-' + p2 : String(p1)) : '';
+  const volT = b.volumes.length > 1 ? '：第' + d.vol + '卷' : '';
+  const gbt = `${d.title}[M]//${b.editor ? b.editor + '. ' : ''}${b.title}${volT}. ${b.place ? b.place + '：' : ''}${b.publisher}，${b.year}${pp ? '：' + pp : ''}.`;
+  const foot = `${d.title}，${b.editor ? b.editor + '编：' : ''}《${b.title}》${b.volumes.length > 1 ? '第' + cn(d.vol) + '卷' : ''}，${b.publisher}${b.year}年版${pp ? '，第' + pp.replace('-', '—') + '页' : ''}。`;
+  return [gbt, foot];
+}
+function citeDialog(d, b) {
+  const [gbt, foot] = citeStrings(d, b);
+  const el = document.createElement('div'); el.className = 'dlg';
+  el.innerHTML = `<div class="box"><h3>引用本文件</h3>
+    <div class="lab">脚注格式</div><div class="cite">${esc(foot)}</div>
+    <div class="lab">参考文献（GB/T 7714）</div><div class="cite">${esc(gbt)}</div>
+    <div class="row"><button class="ib" data-c="0">复制脚注</button><button class="ib" data-c="1">复制参考文献</button><button class="btn sm" data-x>关闭</button></div></div>`;
+  el.onclick = e => {
+    if (e.target === el || e.target.dataset.x !== undefined) el.remove();
+    else if (e.target.dataset.c) copy([foot, gbt][+e.target.dataset.c]);
+  };
+  document.body.appendChild(el);
+}
+
+/* ---------- 使用说明 ---------- */
+function viewHelp() {
+  $app.innerHTML = `
+  <div class="about"><div>
+    <h1>使用说明</h1>
+    <p class="lead">本书库收录的图书均为扫描影印本，文字由扫描件自动识别。仅供内部研究使用，请勿外传。</p>
+    <h2>检索写法</h2>
+    <table><tbody>
+      <tr><td><code>救国公粮</code></td><td>全文中出现这个词</td></tr>
+      <tr><td><code>公粮 征收</code></td><td>空格隔开：两个词在同一份文件中都出现</td></tr>
+      <tr><td><code>布告|通令</code></td><td>竖线：出现其中任意一个</td></tr>
+      <tr><td><code>公粮 -借粮</code></td><td>减号：排除含有该词的文件</td></tr>
+      <tr><td><code>标题:条例</code></td><td>只在文件标题中查</td></tr>
+    </tbody></table>
+    <h2>几点说明</h2>
+    <ul>
+      <li>繁体、简体互通：输入任一种写法，两种写法都能查到（识别时偶有把简体认成繁体的字，例如“陝”，也能查到）。</li>
+      <li>扫描识别常把“日”认成“曰”、“已”认成“己”，检索时已自动兼顾；字与字之间夹杂的空格、间隔点也不影响命中。</li>
+      <li>阅读页左边是识别出的文字，右边是原书扫描页，滚动文字时扫描页会跟着翻。引用时请以扫描页为准。</li>
+      <li>“引用”按钮给出脚注和参考文献两种格式，页码为原书印刷页码。</li>
+      <li>左侧筛选栏可按书、卷、年份、文种缩小范围；点已选中的条件可取消。</li>
+    </ul>
+  </div><aside></aside></div>`;
+}
+function notFound() { $app.innerHTML = '<div class="empty">没有找到这个页面。<a href="#/">回到书架</a></div>'; }
+
+boot();
