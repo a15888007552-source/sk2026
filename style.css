@@ -364,3 +364,24 @@ body.is-doc .masthead,body.is-doc .sitefoot{display:none}
 .shelf-info{padding-top:26px}
 .bookrow .bk-main,.bookrow .bk-links{padding-top:26px}
 .bk-vols{max-width:none}
+
+/* v11：页脚不再压住内容 */
+html,body{height:auto}
+body{min-height:100vh}
+
+/* v11：阅读页左栏排成一张"纸"，和右边扫描页对称 */
+.rd-text{background:#ece8df;padding:56px 18px 10px;display:flex;justify-content:center;align-items:flex-start}
+.rd-text .inner{box-sizing:border-box;width:100%;max-width:780px;min-height:100%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.12);
+  padding:44px 60px 40px;font-size:16px;line-height:2;display:flex;flex-direction:column}
+.rd-text p{margin:0 0 .5em;text-align:justify}
+.rd-text p.fn{font-size:13px;line-height:1.7}
+.rd-text p:not(.fn)+p.fn{margin-top:auto;padding-top:.8em}
+.rd-text .attach{margin-top:auto}
+.rd-text p:not(.fn)+p.fn~.attach,.rd-text p.fn+.attach{margin-top:1.4em}
+.vlist .crumb{font-size:13px;color:var(--mute);padding:0 10px 10px;margin-bottom:6px;border-bottom:1px solid var(--rule)}
+.vlist .crumb a{display:inline;padding:0;font-size:13px;color:var(--ink2)}
+.vlist .crumb a:hover{color:var(--btn);background:none}
+.vlist a.on{background:var(--btn);color:#fff;border-radius:0}
+.vlist a.on small{color:#f3dcd6}
+.vlist a{border-radius:0;transition:background .2s}
+.vlist a:not(.on):hover{background:var(--boxbg)}
