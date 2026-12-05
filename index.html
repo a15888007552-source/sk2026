@@ -6,31 +6,45 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>文献书库</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <header class="masthead">
   <div class="mh-in">
-    <a class="logo" href="#/" aria-label="SNNU 文献书库">
-      <svg class="logo-mark" viewBox="92 38 440 116" width="144" height="38" aria-hidden="true">
-        <line class="shelf-line" x1="94" y1="150" x2="530" y2="150" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>
+    <a class="logo" id="brand-logo" href="#/" aria-label="SNNU 文献书库">
+      <svg class="logo-mark" id="snnu-logo" viewBox="92 24 456 140" width="168" height="50" aria-hidden="true">
+        <line id="lm-shelf" x1="94" y1="150" x2="530" y2="150" stroke="#cdbfa9" stroke-width="2.6" stroke-linecap="round"/>
         <path d="M 169 67 C 165 55, 152 51, 136 51 C 118 51, 106 59, 106 71.5 C 106 84.5, 118 90.5, 140 94.5 C 162 98.5, 174 106.5, 174 120 C 174 134, 160 140.5, 138 140.5 C 120 140.5, 107 134.5, 103 122"
               fill="none" stroke="currentColor" stroke-width="15.5" stroke-linecap="butt"/>
         <rect x="206" y="44" width="15.5" height="104" fill="currentColor"/>
         <rect x="271" y="44" width="15.5" height="104" fill="currentColor"/>
         <polygon points="206,44 222.5,44 286.5,148 270,148" fill="currentColor"/>
         <rect x="318" y="44" width="15.5" height="104" fill="currentColor"/>
-        <rect x="404.5" y="44" width="15.5" height="104" fill="currentColor"/>
-        <g transform="translate(369 96.5)">
-          <g class="book-vol">
-            <rect x="-10.5" y="-52" width="21" height="104" rx="2" class="book-cover"/>
-            <rect x="-10.5" y="-39" width="21" height="3.2" class="book-band"/>
-            <rect x="-10.5" y="36" width="21" height="3.2" class="book-band"/>
-            <rect x="-4.5" y="-12" width="9" height="24" rx="1" class="book-label"/>
+        <rect id="lm-stem-r" x="404.5" y="44" width="15.5" height="104" fill="currentColor"/>
+        <g id="lm-book-g" transform="translate(369 96.5) rotate(-27)">
+          <rect id="lm-book-body" x="-10.5" y="-52" width="21" height="104" rx="2" fill="#933a39"/>
+          <g id="lm-book-detail">
+            <rect x="-10.5" y="-39" width="21" height="3.2" fill="#ece2d3" opacity="0.92"/>
+            <rect x="-10.5" y="36" width="21" height="3.2" fill="#ece2d3" opacity="0.92"/>
+            <rect x="-4.5" y="-12" width="9" height="24" rx="1" fill="#ece2d3" opacity="0.95"/>
           </g>
         </g>
-        <path d="M 453 44 L 453 107.5 A 33 33 0 0 0 519 107.5 L 519 44"
-              fill="none" stroke="currentColor" stroke-width="15.5" stroke-linecap="butt"/>
+        <g id="lm-u-g" transform="translate(0 0)">
+          <path d="M 453 44 L 453 107.5 A 33 33 0 0 0 519 107.5 L 519 44"
+                fill="none" stroke="currentColor" stroke-width="15.5" stroke-linecap="butt"/>
+        </g>
+        <!-- Vector-editor selection box, handles, angle HUD & cursor -->
+        <g id="lm-editor" opacity="0" pointer-events="none">
+          <rect id="lm-sel-box" x="312" y="36" width="114" height="119" fill="#1a73e8" fill-opacity="0.08" stroke="#1a73e8" stroke-width="2" stroke-dasharray="6 4"/>
+          <g id="lm-handles" fill="#ffffff" stroke="#1a73e8" stroke-width="2"></g>
+          <g id="lm-hud" transform="translate(320 0)">
+            <rect width="98" height="28" rx="6" fill="#2a2520"/>
+            <text id="lm-hud-t" x="49" y="19.5" text-anchor="middle" fill="#f2ede1" font-family="ui-monospace,Consolas,monospace" font-size="17" font-weight="700">-27°</text>
+          </g>
+          <g id="lm-cursor" transform="translate(414 114)">
+            <path d="M 0 0 L 0 24 L 6.4 18.6 L 11.4 28 L 15 26 L 10.2 17 L 18 16.2 Z" fill="#111111" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+          </g>
+        </g>
       </svg>
       <span class="logo-sep" aria-hidden="true"></span>
       <span class="logo-cn">文献书库</span>
@@ -55,5 +69,133 @@
 <script src="data/library.js?v=15"></script>
 <script src="data/t2s.js"></script>
 <script src="app.js?v=15"></script>
+<script>
+(function(){
+  const logo = document.getElementById('brand-logo');
+  const stemR = document.getElementById('lm-stem-r');
+  const bookG = document.getElementById('lm-book-g');
+  const bookBody = document.getElementById('lm-book-body');
+  const bookDetail = document.getElementById('lm-book-detail');
+  const uG = document.getElementById('lm-u-g');
+  const shelf = document.getElementById('lm-shelf');
+  const editor = document.getElementById('lm-editor');
+  const selBox = document.getElementById('lm-sel-box');
+  const handlesG = document.getElementById('lm-handles');
+  const hudG = document.getElementById('lm-hud');
+  const hudT = document.getElementById('lm-hud-t');
+  const cursorG = document.getElementById('lm-cursor');
+  if (!logo || !bookG) return;
+
+  const ns = 'http://www.w3.org/2000/svg';
+  const handleRects = Array.from({length: 8}, () => {
+    const r = document.createElementNS(ns, 'rect');
+    r.setAttribute('width', '7.5');
+    r.setAttribute('height', '7.5');
+    handlesG.appendChild(r);
+    return r;
+  });
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const lerp = (a, b, t) => a + (b - a) * t;
+  const easeOut = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeInOut = t => { const x = clamp(t, 0, 1); return x < 0.5 ? 4*x*x*x : 1 - Math.pow(-2*x + 2, 3)/2; };
+  const lerpRgb = (a, b, t) => `rgb(${Math.round(lerp(a[0],b[0],t))},${Math.round(lerp(a[1],b[1],t))},${Math.round(lerp(a[2],b[2],t))})`;
+  const INK = [42, 37, 32], RED = [147, 58, 57];
+
+  function applyFrame(p) {
+    const selIn = easeOut((p - 0.14) / 0.13);
+    const selOut = 1 - easeOut((p - 0.80) / 0.16);
+    const selAlpha = p >= 1 ? 0 : clamp(selIn * selOut, 0, 1);
+
+    const m = p >= 1 ? 1 : easeInOut((p - 0.27) / 0.49);
+    const shelfP = p >= 1 ? 1 : easeOut((p - 0.44) / 0.34);
+    const detP = p >= 1 ? 1 : easeOut((p - 0.50) / 0.26);
+
+    const rx = lerp(383, 404.5, m);
+    const ux = lerp(-20, 0, m);
+    const cx = lerp(358.2, 369, m);
+    const cy = lerp(96, 96.5, m);
+    const ang = lerp(-31.8, -27, m);
+    const bw = lerp(15.5, 21, m);
+    const bh = lerp(115, 104, m);
+    const brx = lerp(0, 2, m);
+
+    stemR.setAttribute('x', rx.toFixed(2));
+    uG.setAttribute('transform', `translate(${ux.toFixed(2)} 0)`);
+    bookG.setAttribute('transform', `translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${ang.toFixed(2)})`);
+    bookBody.setAttribute('x', (-bw/2).toFixed(2));
+    bookBody.setAttribute('y', (-bh/2).toFixed(2));
+    bookBody.setAttribute('width', bw.toFixed(2));
+    bookBody.setAttribute('height', bh.toFixed(2));
+    bookBody.setAttribute('rx', brx.toFixed(2));
+    bookBody.setAttribute('fill', lerpRgb(INK, RED, m));
+    bookDetail.setAttribute('opacity', detP.toFixed(3));
+
+    const sh = 218 * shelfP;
+    shelf.setAttribute('x1', (312 - sh).toFixed(1));
+    shelf.setAttribute('x2', (312 + sh).toFixed(1));
+    shelf.setAttribute('opacity', shelfP.toFixed(3));
+
+    editor.setAttribute('opacity', selAlpha.toFixed(3));
+    if (selAlpha > 0.005) {
+      const bx = 312, by = 36, boxW = (rx + 15.5) - bx + 6, boxH = 119;
+      selBox.setAttribute('x', bx);
+      selBox.setAttribute('y', by);
+      selBox.setAttribute('width', boxW.toFixed(1));
+      selBox.setAttribute('height', boxH);
+      const pts = [
+        [bx,by],[bx+boxW/2,by],[bx+boxW,by],
+        [bx,by+boxH/2],[bx+boxW,by+boxH/2],
+        [bx,by+boxH],[bx+boxW/2,by+boxH],[bx+boxW,by+boxH]
+      ];
+      pts.forEach(([hx, hy], i) => {
+        handleRects[i].setAttribute('x', (hx - 3.75).toFixed(1));
+        handleRects[i].setAttribute('y', (hy - 3.75).toFixed(1));
+      });
+      hudG.setAttribute('transform', `translate(${(bx + boxW/2 - 49).toFixed(1)} 2)`);
+      hudT.textContent = m < 0.05 ? 'SELECT' : `${lerp(0, -27, m).toFixed(0)}°`;
+      const curIn = easeOut((p - 0.08) / 0.18);
+      const curX = lerp(445, 396, curIn) + lerp(0, 18, m);
+      const curY = lerp(155, 128, curIn) + lerp(0, -14, m);
+      cursorG.setAttribute('transform', `translate(${curX.toFixed(1)} ${curY.toFixed(1)})`);
+    }
+  }
+
+  let rafId = null, running = false;
+  function play(delayMs) {
+    if (rafId) cancelAnimationFrame(rafId);
+    running = true;
+    applyFrame(0);
+    const dur = 2650;
+    const t0 = performance.now() + (delayMs || 0);
+    function step(now) {
+      if (now < t0) { rafId = requestAnimationFrame(step); return; }
+      const p = clamp((now - t0) / dur, 0, 1);
+      applyFrame(p);
+      if (p < 1) {
+        rafId = requestAnimationFrame(step);
+      } else {
+        rafId = null;
+        running = false;
+      }
+    }
+    rafId = requestAnimationFrame(step);
+  }
+
+  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const qp = new URLSearchParams(location.search);
+  if (qp.has('morph')) {
+    applyFrame(parseFloat(qp.get('morph')) || 0.55);
+  } else if (reduced) {
+    applyFrame(1);
+  } else {
+    play(380);
+  }
+
+  logo.addEventListener('mouseenter', () => {
+    if (!running && !reduced) play(0);
+  });
+})();
+</script>
 </body>
 </html>
