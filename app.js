@@ -91,7 +91,7 @@ function showLoad() {
    空格 = 并且；A|B = 或者；-词 = 不含；标题:词 = 只查标题。
    繁体自动转简体；字间允许空白/间隔点；日/曰、已/己 互通（扫描识别常混）。 */
 const VAR = { '日': '日曰', '曰': '日曰', '已': '已己', '己': '已己' };
-const GAP = '[\\s•·・]*';
+const GAP = '[\\s•·・\\ue000-\\ue004]*';
 // 繁简不做替换，而是互相包含：输入「乾县」仍能命中原文的「乾」；输入「陕」也能命中识别成「陝」的字。
 const S2T = {};
 Object.entries(window.T2S || {}).forEach(([t, s]) => { (S2T[s] = S2T[s] || new Set()).add(t); });
@@ -482,7 +482,7 @@ function hitHtml(x, q, hre) {
     x.hits.forEach(([a, len], hi) => { if (a >= end && wins.length < 2) { wins.push([a, len, hi]); end = a + len + 60; } });
     snips = wins.map(([a, len, hi]) => {
       const s = Math.max(0, a - 40), e = Math.min(T.t.length, a + len + 50);
-      const txt = T.t.slice(s, e).replace(/\n/g, ' ');
+      const txt = T.t.slice(s, e).replace(/[-]/g, '').replace(/\n/g, ' ');
       return `<a class="snip" href="#/doc/${d.uid}?q=${encodeURIComponent(q)}&h=${hi}"><span class="pg">${pageLabel(b, d.vol, pageAt(T.p, a))}</span>${s > 0 ? '…' : ''}${hilite(txt, hre)}${e < T.t.length ? '…' : ''}</a>`;
     }).join('');
     if (x.hits.length > wins.length) snips += `<div class="more">本文共 ${x.hits.length >= 400 ? '400+' : x.hits.length} 处命中</div>`;
@@ -544,12 +544,23 @@ function introParas(raw) {
 function viewVol(r) {
   const b = BOOKS.get(r.book); if (!b || !b.vol[r.vol]) return notFound();
   const v = b.vol[r.vol], docs = b.docs.filter(d => d.vol === r.vol);
-  let lastSec = null;
-  const rows = docs.map(d => {
-    let sec = '';
-    if (d.section !== lastSec) { if (d.section) sec = `<tr class="sec"><td colspan="4">${esc(d.section)}</td></tr>`; lastSec = d.section; }
-    return sec + `<tr class="${d.parent ? 'att' : ''}"><td class="d">${esc(d.date_inherited ? '' : dateLabel(d))}</td><td class="t"><a href="#/doc/${d.uid}">${titleHtml(d)}</a></td><td class="k">${esc(d.kind && d.kind !== '其他' ? d.kind : '')}</td><td class="p num">${printed(b, d.vol, d.pdf_start) || ''}</td></tr>`;
+  // 每份文件归到「年-月」：没有日期的（附件、日期承前）跟随上一份
+  let ym = '';
+  const ymOf = x => { const m = (x.date_iso || '').match(/^(\d{4})(?:-(\d{2}))?/); if (m && !x.date_inherited && !x.parent) ym = m[1] + '-' + (m[2] || '00'); return ym; };
+  const items = docs.map(d => ({ d, ym: ymOf(d) })), miss = (v.missing || []).map(m => ({ m, ym: ymOf(m) }));
+  const first = (items.find(x => x.ym) || {}).ym || '';
+  items.concat(miss).forEach(x => { if (!x.ym) x.ym = first; });
+  const years = [...new Set(items.concat(miss).map(x => x.ym.slice(0, 4)).filter(Boolean))];
+  const cnt = k => items.filter(x => x.ym.startsWith(k)).length + miss.filter(x => x.ym.startsWith(k)).length;
+  const ymLabel = k => k.slice(0, 4) + '年' + (k.slice(5) !== '00' ? +k.slice(5) + '月' : '（月份未详）');
+  let lastSec = null, lastYm = null;
+  const rows = items.map(({ d, ym }) => {
+    let pre = '';
+    if (ym !== lastYm) { pre += `<tr class="mh" data-ym="${ym}" id="ym-${ym}"><td colspan="4">${ymLabel(ym)}</td></tr>`; lastYm = ym; }
+    if (d.section !== lastSec) { if (d.section) pre += `<tr class="sec" data-ym="${ym}"><td colspan="4">${esc(d.section)}</td></tr>`; lastSec = d.section; }
+    return pre + `<tr class="${d.parent ? 'att' : ''}" data-ym="${ym}"><td class="d">${esc(d.date_inherited ? '' : dateLabel(d))}</td><td class="t"><a href="#/doc/${d.uid}">${titleHtml(d)}</a></td><td class="k">${esc(d.kind && d.kind !== '其他' ? d.kind : '')}</td><td class="p num">${printed(b, d.vol, d.pdf_start) || ''}</td></tr>`;
   }).join('');
+  const missRows = miss.length ? `<tr class="sec missh"><td colspan="4">以下${miss.length}份文件原书目录有列，但本扫描件缺页，暂无正文</td></tr>` + miss.map(({ m, ym }) => `<tr class="miss${m.parent ? ' att' : ''}" data-ym="${ym}"><td class="d">${esc(m.parent ? '' : dateLabel(m))}</td><td class="t">${esc(m.main || m.title)}${m.sub ? `<span class="s">——${esc(m.sub)}</span>` : ''}</td><td class="k"></td><td class="p">缺页</td></tr>`).join('') : '';
   $app.innerHTML = `
   <div class="volview">
     <nav class="vlist"><div class="crumb"><a href="#/nav">文献导航</a> / <a href="#/book/${b.id}">${esc(b.short || b.title)}</a></div>
@@ -558,9 +569,30 @@ function viewVol(r) {
     <section>
       <div class="volhead"><h1>${esc(b.title)} · 第${cn(r.vol)}卷</h1>
         <p>${esc(rangeLabel(v.date_from, v.date_to))} · ${fmt(v.doc_count)}份文件 · ${fmt(v.pdf_pages)}页 · <a href="#/search?b=${b.id}&v=${r.vol}" class="lk">在本卷中检索</a></p></div>
-      <table class="toc"><tbody>${rows}${(v.missing || []).length ? `<tr class="sec"><td colspan="4">以下${v.missing.length}份文件原书目录有列，但本扫描件缺页，暂无正文</td></tr>` + v.missing.map(m => `<tr class="miss${m.parent ? ' att' : ''}"><td class="d">${esc(m.parent ? '' : dateLabel(m))}</td><td class="t">${esc(m.main || m.title)}${m.sub ? `<span class="s">——${esc(m.sub)}</span>` : ''}</td><td class="k"></td><td class="p">缺页</td></tr>`).join('') : ''}</tbody></table>
+      <div class="ybar" id="ybar">
+        <div class="yrow">${years.length > 1 ? `<button class="yt" data-y="">全部<small>${fmt(items.length + miss.length)}</small></button>` : ''}${years.map(y => `<button class="yt" data-y="${y}">${y}年<small>${fmt(cnt(y))}</small></button>`).join('')}</div>
+        <div class="mrow" id="mrow"></div>
+      </div>
+      <table class="toc"><tbody>${rows}${missRows}</tbody></table>
     </section>
   </div>`;
+  const tb = $app.querySelector('.toc tbody'), mrow = document.getElementById('mrow');
+  function pickYear(y) {
+    $app.querySelectorAll('.yt').forEach(t => t.classList.toggle('on', t.dataset.y === y));
+    tb.querySelectorAll('tr[data-ym]').forEach(tr => { tr.style.display = !y || tr.dataset.ym.startsWith(y) ? '' : 'none'; });
+    const mh = tb.querySelector('.missh'); if (mh) mh.style.display = [...tb.querySelectorAll('tr.miss')].some(t => t.style.display !== 'none') ? '' : 'none';
+    const yms = [...new Set([...tb.querySelectorAll('tr.mh')].filter(t => t.style.display !== 'none').map(t => t.dataset.ym))].sort();
+    mrow.innerHTML = yms.map(k => `<button class="mt2" data-k="${k}">${!y ? k.slice(2, 4) + '年' : ''}${k.slice(5) !== '00' ? +k.slice(5) + '月' : '未详'}<small>${cnt(k)}</small></button>`).join('');
+    mrow.querySelectorAll('.mt2').forEach(btn => btn.onclick = () => {
+      const row = document.getElementById('ym-' + btn.dataset.k), bar = document.getElementById('ybar');
+      const top = row.getBoundingClientRect().top + scrollY - bar.offsetHeight - document.querySelector('.navbar').offsetHeight - 4;
+      scrollTo({ top, behavior: 'smooth' });
+    });
+    sessionStorage['volY:' + b.id + ':' + r.vol] = y;
+  }
+  $app.querySelectorAll('.yt').forEach(t => t.onclick = () => { pickYear(t.dataset.y); scrollTo({ top: 0 }); });
+  const saved = sessionStorage['volY:' + b.id + ':' + r.vol];
+  pickYear(saved !== undefined && (saved === '' ? years.length > 1 : years.includes(saved)) ? saved : (years[0] || ''));
 }
 
 /* ---------- 阅读页 ---------- */
@@ -618,7 +650,7 @@ function viewDoc(r) {
   $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);
   $('dnext').onclick = () => next && go('#/doc/' + next.uid + qs);
   $('cite').onclick = () => citeDialog(d, b);
-  $('copytext').onclick = () => T && copy(d.title + '\n\n' + T.t.replace(/\ue000/g, '') + '\n\n' + citeStrings(d, b)[1]);
+  $('copytext').onclick = () => T && copy(d.title + '\n\n' + T.t.replace(/[\ue000-\ue004]/g, '') + '\n\n' + citeStrings(d, b)[1]);
   setScan(d.pdf_start);
   if (hits.length) {
     $('hprev').onclick = () => gotoHit(rd.cur - 1);
@@ -643,7 +675,9 @@ function pageHtml(t, hits) {
   }
   emit(t.slice(pos));
   html = (html + '</p>').replace(/<p>\s*<\/p>/g, '');
-  return html.replace(/<p>((?:<mark[^>]*>)?)\ue000/g, '<p class="fn">$1').replace(/\ue000/g, '');
+  // \u6bb5\u9996\u7248\u5f0f\u6807\u8bb0\uff08\u7531 build.py \u6309\u539f\u4e66\u7248\u9762\u5199\u5165\uff09\uff1a\u811a\u6ce8 / \u5c45\u4e2d / \u9876\u683c / \u6807\u9898 / \u9760\u53f3
+  const CLS = { '\ue000': 'fn', '\ue001': 'c', '\ue002': 'ni', '\ue003': 'tt', '\ue004': 'r' };
+  return html.replace(/<p>((?:<mark[^>]*>)?)([\ue000-\ue004])/g, (_, m, k) => `<p class="${CLS[k]}">${m}`).replace(/[\ue000-\ue004]/g, '');
 }
 function renderPageText(pdf) {
   const box = document.getElementById('rdinner'); if (!box) return;

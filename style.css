@@ -397,3 +397,34 @@ body{background:var(--bg)}
 .scanbar{background:var(--bg)}
 .scanwrap img{filter:sepia(.12) brightness(.96)}
 .hit:hover,.toc tr:hover td,tr.rowlink:hover td,.tree .tn:hover{background:#ebe3d5}
+
+/* v13：卷目录按年份/月份 */
+.ybar{position:sticky;top:var(--top);z-index:5;background:var(--bg);padding:8px 0 8px;border-bottom:2px solid var(--brick);margin-bottom:2px}
+.yrow,.mrow{display:flex;flex-wrap:wrap;gap:6px}
+.mrow{margin-top:8px}
+.mrow:empty{display:none}
+.yt,.mt2{font:15px/1 var(--serif);border:1px solid var(--boxline);background:var(--paper);color:var(--ink);padding:7px 14px;cursor:pointer;transition:background .2s,color .2s}
+.yt small,.mt2 small{margin-left:6px;font-size:12px;color:var(--mute)}
+.yt:hover,.mt2:hover{background:var(--boxbg)}
+.yt.on{background:var(--btn);border-color:var(--btn);color:#fff}
+.yt.on small{color:#f3dcd6}
+.mt2{font-size:14px;padding:5px 11px}
+.toc tr.mh td{font:700 15px/1.6 var(--serif);color:var(--brick);padding:14px 10px 6px;border-bottom:1px solid var(--boxline);background:none}
+.toc tr.mh:hover td{background:none}
+
+/* v14：阅读页按原书版式 */
+.rd-text p.tt{text-align:center;text-indent:0;font-size:20px;font-weight:700;line-height:1.6;margin:.4em 0 .3em;letter-spacing:.06em}
+.rd-text p.c{text-align:center;text-indent:0;margin:0 0 .3em}
+.rd-text p.tt+p.c{font-size:17px}
+.rd-text p.c+p:not(.c):not(.tt){margin-top:.6em}
+.rd-text p.ni{text-indent:0}
+.rd-text p.r{text-align:right;text-indent:0;margin:0;padding-right:2em}
+.rd-text p.r+p:not(.r){margin-top:.8em}
+.rd-text p:not(.r)+p.r{margin-top:.6em}
+/* v14：阅读页标题区放大 */
+.rd-head{padding:12px 28px 12px}
+.rd-head .crumb{font-size:15px}
+.rd-head h1{font-size:27px;line-height:1.45}
+.rd-head h1 .s{font-size:21px}
+.rd-head .meta{font-size:15px;margin-top:4px}
+.rd-tools .ib{height:38px;padding:0 16px;font-size:15px}
