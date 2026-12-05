@@ -436,3 +436,32 @@ body{background:var(--bg)}
 .rd-head .meta{color:var(--ink2)}
 .rd-head .meta span:nth-child(2){color:var(--brick);font-weight:700}
 .toc td.d,.toc td.p{color:var(--ink2)}
+
+/* v16：SNNU 斜倚红卷创意徽标 + 文献书库横排锁字 */
+.mh-in{padding:14px 40px}
+.logo{display:inline-flex;align-items:center;gap:14px;color:var(--ink);letter-spacing:0;line-height:1}
+.logo-mark{display:block;height:36px;width:auto;overflow:visible;color:var(--ink)}
+.logo-mark .shelf-line{color:var(--rule2);transition:color .28s ease}
+.logo-mark .book-vol{transform-origin:0 0;transform:rotate(-27deg);transition:transform .38s cubic-bezier(.22,1,.36,1);animation:bookSettle .75s cubic-bezier(.22,1,.36,1) both}
+.logo-mark .book-cover{fill:var(--btn);transition:fill .25s ease}
+.logo-mark .book-band{fill:var(--blush);opacity:.9}
+.logo-mark .book-label{fill:var(--blush);opacity:.95}
+.logo:hover .book-vol{transform:translate(-2px,-2.5px) rotate(-21.5deg)}
+.logo:hover .book-cover{fill:#a63d3b}
+.logo:hover .shelf-line{color:var(--brick2)}
+.logo-sep{width:1px;height:26px;background:var(--rule2);flex:none}
+.logo-cn{font:700 26px/1 var(--serif);letter-spacing:.16em;color:var(--btn);padding-top:1px}
+@keyframes bookSettle{
+  from{transform:translate(-4px,1px) rotate(-32deg);opacity:.82}
+  to{transform:rotate(-27deg);opacity:1}
+}
+@media (prefers-reduced-motion:reduce){
+  .logo-mark .book-vol{animation:none;transition:none}
+}
+@media (max-width:640px){
+  .mh-in{padding:12px 18px}
+  .logo{gap:10px}
+  .logo-mark{height:28px}
+  .logo-sep{height:20px}
+  .logo-cn{font-size:21px;letter-spacing:.12em}
+}

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-label="SNNU 文献书库">
+  <rect width="128" height="128" rx="24" fill="#f2ede1"/>
+  <rect x="3" y="3" width="122" height="122" rx="21" fill="none" stroke="#d8c7b3" stroke-width="3.5"/>
+  <!-- Shelf baseline -->
+  <line x1="16" y1="103" x2="112" y2="103" stroke="#cdbfa9" stroke-width="3.5" stroke-linecap="round"/>
+  <!-- Upright bookend stems of N -->
+  <rect x="20" y="25" width="15" height="76" rx="1.5" fill="#2a2520"/>
+  <rect x="93" y="25" width="15" height="76" rx="1.5" fill="#2a2520"/>
+  <!-- Leaning vermilion hardcover volume -->
+  <g transform="translate(64 63.5) rotate(-27)">
+    <rect x="-11.5" y="-38" width="23" height="76" rx="2.5" fill="#933a39"/>
+    <rect x="-11.5" y="-27.5" width="23" height="3.6" fill="#f2ede1" opacity="0.9"/>
+    <rect x="-11.5" y="24" width="23" height="3.6" fill="#f2ede1" opacity="0.9"/>
+    <rect x="-4.5" y="-9.5" width="9" height="19" rx="1.2" fill="#f2ede1" opacity="0.95"/>
+  </g>
+</svg>
