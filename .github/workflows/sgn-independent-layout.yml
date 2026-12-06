@@ -1,0 +1,37 @@
+name: SGN independent layout reading
+on:
+  push:
+    branches: [ocr-proof-layout2-20261206]
+    paths: ['.github/sgn-layout/**', '.github/workflows/sgn-independent-layout.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  layout:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    env:
+      PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK: 'True'
+      OMP_NUM_THREADS: '4'
+      MKL_NUM_THREADS: '4'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/sgn-layout/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: |
+          python -m pip install paddlepaddle==3.2.1 -i https://www.paddlepaddle.org.cn/packages/stable/cpu/
+          python -m pip install 'paddleocr[doc-parser]==3.4.1' 'sentencepiece==0.2.1' requests pillow
+      - run: python -u .github/sgn-layout/layout.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-layout-reading
+          path: layout/
+          retention-days: 14
