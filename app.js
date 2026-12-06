@@ -815,7 +815,7 @@ function renderPageText(pdf) {
   const { T, segs, hits, kids, qs, d } = rd;
   if (!T) { box.innerHTML = `<p class="notext">${st.ready ? '本文件没有可用的文字，请看右侧原书扫描页。' : '全文载入中…'}</p>`; return; }
   const seg = segs.find(x => x.pdf === pdf);
-  let html = seg ? pageHtml(T.t.slice(seg.a, seg.b).replace(/^\n+/, ''), hits.map(([a, l], g) => [a - seg.a, l, g]).filter(([a, l]) => a + l > 0 && a < seg.b - seg.a))
+  let html = seg ? pageHtml(T.t.slice(seg.a, seg.b), hits.map(([a, l], g) => [a - seg.a, l, g]).filter(([a, l]) => a + l > 0 && a < seg.b - seg.a))
     : '<p class="notext">这一页没有本文件的文字。</p>';
   const k = segs.findIndex(x => x.pdf === pdf);
   if (kids.length && (k === segs.length - 1)) html += `<div class="attach">本件附件：${kids.map(c => `<a href="#/doc/${c.uid}${qs}">${esc(c.title)}</a>`).join('')}</div>`;
