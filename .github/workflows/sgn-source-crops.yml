@@ -1,0 +1,21 @@
+name: Read enlarged SGN source details
+on:
+  push:
+    branches: [ocr-proof-detail-20261206]
+    paths: ['.github/sgn-crops/**', '.github/workflows/sgn-source-crops.yml']
+permissions:
+  contents: read
+jobs:
+  crop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    strategy:
+      matrix:
+        detail: [salt, grain, seam]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/sgn-crops
+      - run: python -m pip install pillow
+      - run: python -u .github/sgn-crops/read.py ${{ matrix.detail }}
