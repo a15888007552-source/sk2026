@@ -726,6 +726,23 @@ function viewVol(r) {
 }
 
 /* ---------- 阅读页 ---------- */
+function documentPrintedPages(d, b) {
+  const spans = [];
+  if (d.pdf_sequence) {
+    for (const scan of d.pdf_sequence) {
+      const span = spans.at(-1);
+      if (span && scan === span[1] + 1) span[1] = scan;
+      else spans.push([scan, scan]);
+    }
+  } else {
+    spans.push([d.pdf_start, d.pdf_end]);
+  }
+  return spans.map(([start, end]) => {
+    const first = printed(b, d.vol, start), last = printed(b, d.vol, end);
+    if (!first) return '';
+    return last && first !== last ? first + '-' + last : String(first);
+  }).filter(Boolean).join('、');
+}
 let rd = null; // 当前阅读状态
 function viewDoc(r) {
   const d = DOC.get(r.uid); if (!d) return notFound();
@@ -737,8 +754,8 @@ function viewDoc(r) {
   const kids = b.docs.filter(x => x.parent === d.id);
   const prev = b.docs[d.i - 1], next = b.docs[d.i + 1];
   const qs = q ? '?q=' + encodeURIComponent(q) : '';
-  const endPrinted = printed(b, d.vol, d.pdf_end), startPrinted = printed(b, d.vol, d.pdf_start);
-  const pages = startPrinted ? (endPrinted && endPrinted !== startPrinted ? '第' + startPrinted + '—' + endPrinted + '页' : '第' + startPrinted + '页') : 'PDF第' + d.pdf_start + '页';
+  const printedPages = documentPrintedPages(d, b);
+  const pages = printedPages ? '第' + printedPages.replaceAll('-', '—') + '页' : 'PDF第' + d.pdf_start + '页';
   const back = q ? searchHash({ q }) : '#/book/' + b.id + '/vol/' + d.vol;
   $app.innerHTML = `
   <div class="reader">
@@ -768,7 +785,12 @@ function viewDoc(r) {
   rd = { d, b, T, segs, kids, qs, prev, next, page: d.pdf_start, hits, cur: -1 };
   const $ = id => document.getElementById(id);
   const turn = dir => {
-    const np = rd.page + dir;
+    const sequence = d.pdf_sequence;
+    const np = sequence ? sequence[sequence.indexOf(rd.page) + dir] : rd.page + dir;
+    if (np === undefined) {
+      const neighbor = dir < 0 ? prev : next;
+      return neighbor && go('#/doc/' + neighbor.uid + qs);
+    }
     if (np > d.pdf_end && next) return go('#/doc/' + next.uid + qs);
     if (np < d.pdf_start && prev) return go('#/doc/' + prev.uid + qs);
     setScan(np);
@@ -851,17 +873,17 @@ function setScan(pdf) {
   };
   img.classList.remove('in'); img.onload = () => img.classList.add('in');
   img.src = baseSrc;
-  if (pdf + 1 <= v.pdf_pages) { const nxt = new Image(); nxt.decoding = 'async'; nxt.src = imgSrc(b, d.vol, pdf + 1); }
+  const following = d.pdf_sequence ? d.pdf_sequence[d.pdf_sequence.indexOf(pdf) + 1] : pdf + 1;
+  if (following && following <= v.pdf_pages) { const nxt = new Image(); nxt.decoding = 'async'; nxt.src = imgSrc(b, d.vol, following); }
   const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
   document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
   renderPageText(pdf);
 }
 function citeStrings(d, b) {
-  const p1 = printed(b, d.vol, d.pdf_start), p2 = printed(b, d.vol, d.pdf_end);
-  const pp = p1 ? (p2 && p2 !== p1 ? p1 + '-' + p2 : String(p1)) : '';
+  const pp = documentPrintedPages(d, b);
   const volT = b.volumes.length > 1 ? '：第' + d.vol + '卷' : '';
   const gbt = `${d.title}[M]//${b.editor ? b.editor + '. ' : ''}${b.title}${volT}. ${b.place ? b.place + '：' : ''}${b.publisher}，${b.year}${pp ? '：' + pp : ''}.`;
-  const foot = `${d.title}，${b.editor ? b.editor + '编：' : ''}《${b.title}》${b.volumes.length > 1 ? '第' + cn(d.vol) + '卷' : ''}，${b.publisher}${b.year}年版${pp ? '，第' + pp.replace('-', '—') + '页' : ''}。`;
+  const foot = `${d.title}，${b.editor ? b.editor + '编：' : ''}《${b.title}》${b.volumes.length > 1 ? '第' + cn(d.vol) + '卷' : ''}，${b.publisher}${b.year}年版${pp ? '，第' + pp.replaceAll('-', '—') + '页' : ''}。`;
   return [gbt, foot];
 }
 function citeDialog(d, b) {
