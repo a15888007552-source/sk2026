@@ -1,0 +1,25 @@
+name: SGN selected scan proof
+on:
+  push:
+    branches: [ocr-proof-20261206]
+    paths: ['.github/sgn-selected/**', '.github/workflows/sgn-selected.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/sgn-selected/
+            /data/books/sgn/catalog.js
+            /data/books/sgn/text/
+            /data/library.js
+            /index.html
+            /app.js
+      - run: python -u .github/sgn-selected/inspect.py
