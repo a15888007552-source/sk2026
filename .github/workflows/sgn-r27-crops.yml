@@ -1,0 +1,46 @@
+name: SGN scan crops for number verification
+on:
+  push:
+    branches: [ocr-proof-r27-crops-20261206]
+    paths: ['.github/workflows/sgn-r27-crops.yml']
+permissions:
+  contents: write
+jobs:
+  crops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - run: pip install Pillow
+      - shell: python
+        run: |
+          from pathlib import Path
+          from urllib.request import urlopen
+          from io import BytesIO
+          from PIL import Image
+          base = "https://raw.githubusercontent.com/a15888007552-source/sk2026/e38f30c5905e8d73715468eaf285800238039ce8/pages/sgn/v12/"
+          boxes = {
+              385: (175, 550, 810, 906),
+              386: (188, 448, 823, 852),
+              387: (171, 493, 811, 906),
+              388: (183, 451, 825, 860),
+              389: (169, 493, 809, 909),
+              404: (253, 271, 817, 1136),
+          }
+          out = Path(".github/sgn-crops/zoom")
+          out.mkdir(parents=True, exist_ok=True)
+          for p, (x0,y0,x1,y1) in boxes.items():
+              with urlopen(base + f"{p:04d}.webp", timeout=30) as response:
+                  im = Image.open(BytesIO(response.read())).convert("L")
+              xc = (x0+x1)//2
+              for side, box in (("l",(x0,y0,xc+30,y1)),("r",(xc-30,y0,x1,y1))):
+                  crop = im.crop(box)
+                  crop.resize((crop.width*2,crop.height*2),Image.Resampling.NEAREST).save(out / f"{p}-{side}.webp",lossless=True)
+      - run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .github/sgn-crops/zoom
+          git commit -m 'Add inspection crops of scans 385–389 and 404'
+          git push origin HEAD:${{ github.ref_name }}
