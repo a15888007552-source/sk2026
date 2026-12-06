@@ -1,0 +1,30 @@
+name: SGN fifth volume production report detail
+on:
+  push:
+    branches: [ocr-proof-r30-crops-tables-20261206]
+    paths: [.github/workflows/sgn-r30-table-crops.yml]
+permissions:
+  contents: write
+jobs:
+  crops:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install Pillow
+      - shell: python
+        run: |
+          from pathlib import Path
+          from PIL import Image
+          target = Path(".github/sgn-crops/table-r30")
+          target.mkdir(parents=True, exist_ok=True)
+          for page in (207,212,213,214,215,216):
+              src=Image.open(f"pages/sgn/v05/{page:04d}.webp").convert("L")
+              for part, coords in {"top":(145,210,850,510),"middle":(145,490,850,820),"bottom":(145,800,850,1160)}.items():
+                  crop=src.crop(coords)
+                  crop.resize((crop.width*2, crop.height*2),Image.Resampling.LANCZOS).save(target/f"{page}-{part}.webp",quality=94)
+      - run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .github/sgn-crops/table-r30
+          git commit -m "Generate cloud details of production-report tables"
+          git push
