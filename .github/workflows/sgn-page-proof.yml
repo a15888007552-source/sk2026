@@ -1,0 +1,42 @@
+name: SGN page proofing
+on:
+  push:
+    branches: [ocr-proof-20261206]
+    paths: ['.github/sgn-proof/**', '.github/workflows/sgn-page-proof.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  proof:
+    name: Volume ${{ matrix.volume }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        volume: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    env:
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/sgn-proof/
+            /data/books/sgn/catalog.js
+            /data/books/sgn/text/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install rapidocr_onnxruntime==1.4.4 requests
+      - name: Map every scan, check body, grid cells and footnote regions
+        run: python -u .github/sgn-proof/page_proof.py ${{ matrix.volume }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: proof-v${{ matrix.volume }}
+          path: proof/
+          if-no-files-found: error
+          retention-days: 14
