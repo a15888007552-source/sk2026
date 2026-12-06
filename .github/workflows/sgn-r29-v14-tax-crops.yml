@@ -1,0 +1,38 @@
+name: SGN original tax rate detail
+on:
+  push:
+    branches: [ocr-proof-r29-v14-tax-crops-20261206]
+    paths: ['.github/workflows/sgn-r29-v14-tax-crops.yml']
+permissions:
+  contents: write
+jobs:
+  crops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - run: pip install Pillow
+      - shell: python
+        run: |
+          from pathlib import Path
+          from urllib.request import urlopen
+          from io import BytesIO
+          from PIL import Image
+          base = "https://raw.githubusercontent.com/a15888007552-source/sk2026/569d1ae5ba9be3737abaff49e761e9f6a8f73d01/pages/sgn/v14/"
+          boxes = {131: {'upper': (260,480,822,814), 'lower': (260,804,822,1118)}, 226: {'names': (516,753,710,883)}}
+          out = Path(".github/sgn-crops/r29-v14-tax")
+          out.mkdir(parents=True, exist_ok=True)
+          for p, crops in boxes.items():
+              with urlopen(base + f"{p:04d}.webp", timeout=30) as response:
+                  im = Image.open(BytesIO(response.read())).convert("L")
+              for label, box in crops.items():
+                  crop = im.crop(box)
+                  crop.resize((crop.width*2,crop.height*2),Image.Resampling.NEAREST).save(out / f"{p}-{label}.webp",lossless=True)
+      - run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .github/sgn-crops/r29-v14-tax
+          git commit -m 'Add original tax table detail crops'
+          git push origin HEAD:${{ github.ref_name }}
