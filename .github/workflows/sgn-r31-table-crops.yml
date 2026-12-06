@@ -1,0 +1,30 @@
+name: SGN goods-tax schedule details
+on:
+  push:
+    branches: [ocr-proof-r31-crops-tables-20261206]
+    paths: [.github/workflows/sgn-r31-table-crops.yml]
+permissions:
+  contents: write
+jobs:
+  crops:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: pip install Pillow
+      - shell: python
+        run: |
+          from pathlib import Path
+          from PIL import Image
+          target=Path(".github/sgn-crops/table-r31")
+          target.mkdir(parents=True,exist_ok=True)
+          for page in (54,55,56,57,58,59):
+              src=Image.open(f"pages/sgn/v12/{page:04d}.webp").convert("L")
+              for part, coords in {"top":(145,200,845,560),"middle":(145,530,845,870),"bottom":(145,835,845,1170)}.items():
+                  crop=src.crop(coords)
+                  crop.resize((crop.width*2,crop.height*2),Image.Resampling.LANCZOS).save(target/f"{page}-{part}.webp",quality=94)
+      - run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .github/sgn-crops/table-r31
+          git commit -m "Generate close-up source views for the goods-tax schedule"
+          git push
