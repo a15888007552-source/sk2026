@@ -1,0 +1,44 @@
+name: Display full-resolution SGN table details
+on:
+  push:
+    branches: [ocr-proof-table-detail-20261206]
+    paths: ['.github/workflows/sgn-table-detail.yml']
+permissions:
+  contents: read
+jobs:
+  details:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /pages/sgn/v12/0400.webp
+            /pages/sgn/v12/0399.webp
+            /pages/sgn/v08/0171.webp
+      - run: python -m pip install pillow
+      - run: |
+          python - <<'PY'
+          import base64, io
+          from PIL import Image
+          clips = [
+              ('v12-table-1', 'v12/0400', (240, 420, 809, 710), 2),
+              ('v12-table-2', 'v12/0400', (240, 700, 809, 999), 2),
+              ('v12-text', 'v12/0399', (219, 369, 782, 667), 2),
+              ('v08-tail-left', 'v08/0171', (77, 691, 503, 893), 2),
+              ('v08-tail-right', 'v08/0171', (501, 691, 926, 893), 2),
+          ]
+          for label, path, box, scale in clips:
+              original = Image.open('pages/sgn/' + path + '.webp').convert('L')
+              clip = original.crop(box)
+              clip = clip.resize((clip.width * scale, clip.height * scale))
+              out = io.BytesIO()
+              clip.save(out, format='JPEG', quality=83, optimize=True)
+              encoded = base64.b64encode(out.getvalue()).decode()
+              print('PIC_START', label, len(encoded))
+              for i in range(0, len(encoded), 8192):
+                  print('PIC_DATA', encoded[i:i+8192])
+              print('PIC_END', label)
+          PY
