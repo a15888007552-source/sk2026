@@ -1,0 +1,32 @@
+name: SGN forty-fourth live proof verification
+on:
+  push:
+    branches: [ocr-proof-live44-20261206]
+    paths: ['.github/sgn-live/**', '.github/workflows/sgn-live-proof.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/sgn-live
+      - uses: actions/checkout@v4
+        with:
+          ref: 8f3bfb7fc04a91f8045eda0eb098fafc01aa1027
+          path: expected
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /data/library.js
+            /data/books/sgn/
+            /index.html
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: node .github/sgn-live/verify.cjs
