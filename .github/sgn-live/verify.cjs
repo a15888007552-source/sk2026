@@ -36,13 +36,16 @@ async function verifyFiles() {
 }
 
 async function onScan(page, scan, term, requireMark = true) {
-  await page.waitForFunction(({scan, term, requireMark}) => {
+  try { await page.waitForFunction(({scan, term, requireMark}) => {
     const image = document.querySelector('#scanimg');
     const body = document.querySelector('#rdinner');
     return image?.complete && image.naturalWidth && image.currentSrc.endsWith(scan)
       && body?.innerText.replace(/\s+/gu, ' ').includes(term.replace(/\s+/gu, ' '))
       && (!requireMark || term.trim().split(/\s+/u).every(t => [...body.querySelectorAll('mark')].some(m => m.textContent === t)));
-  }, {scan, term, requireMark}, {timeout: 25000});
+  }, {scan, term, requireMark}, {timeout: 25000}); } catch (error) {
+    console.error('Reader state', scan, term, requireMark, await page.evaluate(() => ({url: location.href, img: document.querySelector('#scanimg')?.currentSrc, next: document.querySelector('#pnext')?.outerHTML, text: document.querySelector('#rdinner')?.innerText.slice(0,1100)})));
+    throw error;
+  }
 }
 
 async function run() {
@@ -68,15 +71,15 @@ async function run() {
       }
       console.log(id, scan, term, 'live image and search highlight verified');
       if (id === 'v04-0156' && number === 375) {
-        await page.click('#pnext');
+        await page.locator('#pnext').evaluate(button => button.click());
         await onScan(page, 'v04/0376.webp', "过境税四十一元四角", false);
       }
       if (id === 'v04-0158' && number === 380) {
-        await page.click('#pnext');
+        await page.locator('#pnext').evaluate(button => button.click());
         await onScan(page, 'v04/0381.webp', "十二月三日呈", false);
       }
       if (id === 'v04-0159' && number === 382) {
-        await page.click('#pnext');
+        await page.locator('#pnext').evaluate(button => button.click());
         await onScan(page, 'v04/0383.webp', "延川县 七千五百驮", false);
       }
     }
