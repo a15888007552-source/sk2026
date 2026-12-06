@@ -27,14 +27,29 @@ def blocks(volume):
     return result
 
 
-def bands(mask, min_length, horizontal):
+def stroke_coverage(ink, box, horizontal):
+    left, top, right, bottom = box
+    axis = 0 if horizontal else 1
+    if horizontal:
+        center = (top + bottom) // 2
+        strip = ink[max(0, center - 2):center + 3, left:right]
+    else:
+        center = (left + right) // 2
+        strip = ink[top:bottom, max(0, center - 2):center + 3]
+    return np.any(strip, axis=axis).mean()
+
+
+def bands(mask, ink, min_length, horizontal):
     _, _, data, _ = cv2.connectedComponentsWithStats(mask)
-    return [
-        (int(x), int(y), int(x + width), int(y + height))
-        for x, y, width, height, _ in data[1:]
-        if (width if horizontal else height) >= min_length
-        and (height if horizontal else width) <= 17
-    ]
+    result = []
+    for x, y, width, height, _ in data[1:]:
+        length, thickness = (width, height) if horizontal else (height, width)
+        if length < min_length or thickness > 9:
+            continue
+        box = (int(x), int(y), int(x + width), int(y + height))
+        if stroke_coverage(ink, box, horizontal) >= .79:
+            result.append(box)
+    return result
 
 
 def groups(values, tolerance=5):
@@ -59,8 +74,8 @@ def grid(image):
     ver = cv2.morphologyEx(bw, cv2.MORPH_CLOSE, np.ones((9, 1), np.uint8))
     hor = cv2.morphologyEx(hor, cv2.MORPH_OPEN, np.ones((1, max(30, width // 7)), np.uint8))
     ver = cv2.morphologyEx(ver, cv2.MORPH_OPEN, np.ones((max(23, height // 19), 1), np.uint8))
-    horizontals = bands(hor, width // 7, True)
-    verticals = bands(ver, height // 19, False)
+    horizontals = bands(hor, bw, width // 7, True)
+    verticals = bands(ver, bw, height // 19, False)
     rows = collections.defaultdict(set)
     cols = collections.defaultdict(set)
     for left, top, right, bottom in horizontals:
