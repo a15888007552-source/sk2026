@@ -1,0 +1,41 @@
+name: Read the remaining SGN date, body, table and footnote candidates
+on:
+  push:
+    branches: [ocr-proof-expanded-20261206]
+    paths: ['.github/sgn-proof/**', '.github/workflows/sgn-second-engine.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  second:
+    name: Volume ${{ matrix.volume }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      max-parallel: 8
+      matrix:
+        volume: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+    env:
+      GH_TOKEN: ${{ github.token }}
+      OMP_THREAD_LIMIT: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/sgn-proof/
+            /data/books/sgn/catalog.js
+            /data/books/sgn/text/
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq tesseract-ocr tesseract-ocr-chi-sim
+          python -m pip install pillow
+      - run: python -u .github/sgn-proof/second.py ${{ matrix.volume }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: expanded-crops-v${{ matrix.volume }}
+          path: second-proof/
+          retention-days: 14
