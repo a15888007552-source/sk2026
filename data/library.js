@@ -6,7 +6,7 @@ window.LIBRARY = {
     {
       id: "sgn",
       catalog: "data/books/sgn/catalog.js?v=20261206review",
-      textRevisions: { 1: "20261206proof", 2: "20261206proofb", 3: "20261206audit", 4: "20261206audit", 5: "20261206proofb", 6: "20261206proofb", 7: "20261206audit", 8: "20261206audit", 9: "20261206proofb", 10: "20261206proofb", 11: "20261206audit", 12: "20261206audit", 13: "20261206audit", 14: "20261206audit" },
+      textRevisions: { 1: "20261206proof", 2: "20261206proofc", 3: "20261206audit", 4: "20261206proofc", 5: "20261206proofb", 6: "20261206proofb", 7: "20261206audit", 8: "20261206proofc", 9: "20261206proofb", 10: "20261206proofb", 11: "20261206proofc", 12: "20261206audit", 13: "20261206proofc", 14: "20261206proofc" },
       cover: "pages/sgn/cover/v{vv}.webp",   // 每卷封面（可省略，省略则显示书脊色块）
       editor: "《红色档案——延安时期文献档案汇编》编委会",
       place: "西安",
