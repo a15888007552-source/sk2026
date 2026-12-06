@@ -1,0 +1,39 @@
+name: Reconcile every SGN scan with publication 19
+on:
+  push:
+    branches: [ocr-proof-sg-review19-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/sgn-proof
+      - uses: actions/checkout@v4
+        with:
+          ref: fd234d202afe067cbe89f40af4341bb91eedabb7
+          path: published
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /data/books/sgn/catalog.js
+            /data/books/sgn/text/
+      - name: Compare each original OCR line with published text
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p published/.github
+          cp -R .github/sgn-proof published/.github/
+          cd published
+          python -u .github/sgn-proof/remaining.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sgn-publication-19-review-ledger
+          path: published/queue/
+          retention-days: 30
