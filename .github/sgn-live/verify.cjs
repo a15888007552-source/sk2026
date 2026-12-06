@@ -40,7 +40,8 @@ async function onScan(page, scan, term, requireMark = true) {
     const image = document.querySelector('#scanimg');
     const body = document.querySelector('#rdinner');
     return image?.complete && image.naturalWidth && image.currentSrc.endsWith(scan)
-      && body?.innerText.includes(term) && (!requireMark || [...body.querySelectorAll('mark')].some(m => m.textContent === term));
+      && body?.innerText.replace(/\s+/gu, ' ').includes(term.replace(/\s+/gu, ' '))
+      && (!requireMark || term.trim().split(/\s+/u).every(t => [...body.querySelectorAll('mark')].some(m => m.textContent === t)));
   }, {scan, term, requireMark}, {timeout: 25000});
 }
 
