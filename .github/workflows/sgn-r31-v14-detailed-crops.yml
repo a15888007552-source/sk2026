@@ -1,0 +1,38 @@
+name: SGN original tax rate detail
+on:
+  push:
+    branches: [ocr-proof-r31-v14-detailed-crops-20261206]
+    paths: ['.github/workflows/sgn-r31-v14-detailed-crops.yml']
+permissions:
+  contents: write
+jobs:
+  crops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
+      - run: pip install Pillow
+      - shell: python
+        run: |
+          from pathlib import Path
+          from urllib.request import urlopen
+          from io import BytesIO
+          from PIL import Image
+          base = "https://raw.githubusercontent.com/a15888007552-source/sk2026/3e74ae7a34cc424a6b40b9398b85356a01e74561/pages/sgn/v14/"
+          boxes = {229: {'middle': (250,613,810,775), 'bottom': (250,902,816,1121)}, 231: {'middle': (253,310,818,470), 'end': (250,640,805,789)}, 44: {'postage': (187,578,747,878)}}
+          out = Path(".github/sgn-crops/r31-v14")
+          out.mkdir(parents=True, exist_ok=True)
+          for p, crops in boxes.items():
+              with urlopen(base + f"{p:04d}.webp", timeout=30) as response:
+                  im = Image.open(BytesIO(response.read())).convert("L")
+              for label, box in crops.items():
+                  crop = im.crop(box)
+                  crop.resize((crop.width*2,crop.height*2),Image.Resampling.NEAREST).save(out / f"{p}-{label}.webp",lossless=True)
+      - run: |
+          git config user.name github-actions[bot]
+          git config user.email 41898282+github-actions[bot]@users.noreply.github.com
+          git add .github/sgn-crops/r31-v14
+          git commit -m 'Add original tax table detail crops'
+          git push origin HEAD:${{ github.ref_name }}
