@@ -1,0 +1,34 @@
+name: SGN source discrepancy shortlist
+on:
+  push:
+    branches: [ocr-proof-20261206]
+    paths: ['.github/sgn-shortlist/**', '.github/workflows/sgn-shortlist.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  shortlist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/sgn-shortlist
+      - uses: actions/checkout@v4
+        with:
+          ref: 1f261d3d850565e579c5835b4b549e5819a205d9
+          path: live
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /data/books/sgn/catalog.js
+            /data/books/sgn/text/
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: 47636150628
+          github-token: ${{ github.token }}
+          path: first-scan
+          pattern: full-v*
+      - run: python -u .github/sgn-shortlist/shortlist.py
