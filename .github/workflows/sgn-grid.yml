@@ -1,0 +1,64 @@
+name: SGN source grid inventory
+on:
+  push:
+    branches: [ocr-proof-grid-20261206]
+    paths: ['.github/sgn-grid/**', '.github/workflows/sgn-grid.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 14
+      matrix:
+        include:
+          - volume: '01'
+            pages: 520
+          - volume: '02'
+            pages: 596
+          - volume: '03'
+            pages: 344
+          - volume: '04'
+            pages: 466
+          - volume: '05'
+            pages: 389
+          - volume: '06'
+            pages: 545
+          - volume: '07'
+            pages: 556
+          - volume: '08'
+            pages: 517
+          - volume: '09'
+            pages: 475
+          - volume: '10'
+            pages: 337
+          - volume: '11'
+            pages: 341
+          - volume: '12'
+            pages: 408
+          - volume: '13'
+            pages: 538
+          - volume: '14'
+            pages: 500
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/sgn-grid/
+            /data/books/sgn/text/v${{ matrix.volume }}.js
+            /pages/sgn/v${{ matrix.volume }}/
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install opencv-python-headless
+      - run: python -u .github/sgn-grid/audit.py '${{ matrix.volume }}' '${{ matrix.pages }}'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: grids-v${{ matrix.volume }}
+          path: grids-v${{ matrix.volume }}.json
+          retention-days: 5
