@@ -1,0 +1,39 @@
+name: Enlarge source details for visual review
+on:
+  push:
+    branches: [ocr-proof-source-detail-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  crops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /pages/sgn/v11/0100.webp
+      - run: python -m pip install Pillow
+      - name: Enlarge unclear table labels
+        run: |
+          python - <<'PY'
+          from base64 import b64encode
+          from io import BytesIO
+          from PIL import Image, ImageOps
+          img = Image.open("pages/sgn/v11/0100.webp").convert("L")
+          for name, rect in {
+              "upper-column": (.215, .400, .310, .477),
+              "lower-column": (.217, .645, .320, .748),
+          }.items():
+              l,t,r,b = rect
+              crop = img.crop((round(l*img.width),round(t*img.height),round(r*img.width),round(b*img.height)))
+              crop = ImageOps.autocontrast(crop).resize((crop.width*5,crop.height*5))
+              buffer = BytesIO()
+              crop.save(buffer, format="WEBP", quality=82)
+              content = b64encode(buffer.getvalue()).decode()
+              for k in range(0,len(content),1200):
+                  print("SCAN_DETAIL " + name + " " + content[k:k+1200])
+          PY
