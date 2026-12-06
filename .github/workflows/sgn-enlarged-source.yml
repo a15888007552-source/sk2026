@@ -1,0 +1,20 @@
+name: Enlarged source data from the school budget and weights tables
+on:
+  push:
+    branches: [ocr-proof-crops17b-20261206]
+permissions:
+  contents: read
+jobs:
+  crop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/sgn-crops
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python -m pip install pillow
+      - run: python -u .github/sgn-crops/show.py
