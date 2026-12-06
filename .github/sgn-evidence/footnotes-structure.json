@@ -1,0 +1,57 @@
+{
+  "volume": 12,
+  "base": "e38f30c5905e8d73715468eaf285800238039ce8",
+  "edits": [
+    {
+      "documentId": "v12-0227",
+      "operation": "replaceScan",
+      "oldScan": 385,
+      "oldPageText": "\ni 埔供苗费片联细雎 nH<s",
+      "scan": 390,
+      "pageText": "\n2. 加强贸易出入口的管理，保护工商业，繁荣市场，提高人民购买力，否则完成上述任务有困难。\n3. 加强缉私工作，不让有点滴偷漏，以保证完成任务。\n4. 继续军事胜利，扩大地区，并收复原来老边区所属三边、陇东的敌占城市盐池子。只有以新补逝〔旧〕，以长补讣〔短〕，地区相抵下才能完成任务。\n（七）干部问题：值此人民解放战争接近最后胜利，形势逐渐开展，地区不断扩大，西北大部城市之解放指日可得之际。推翻蒋制，建立新政权，各项工作自多需人，因此对干部配备是目前一项有计划要准备的工作。我税务系统自一九四八年七月至四九年六月需准备八十个县的税工干部，共八百四十人，分两期准备应用，今年准备八十个县的，明年准备六十个县的，其组织机构如下：\n每十县为一分区，每分区设一税务分局，每分局设干部五人，计：局长、秘书、主任、会计、登统计各一人。每县局设干部四人，计：局长、会计、发票、登统计各一人。每县设六个税所，每所三人，计：所长、发票、征收员各一人。\n今年二十个县所需干部二百一十人，明年所需干部（六十个县的）六百三十人，共计为八百四十人，即需事先有计划有步骤的来准备。",
+      "query": "加强贸易出入口的管理",
+      "canonicalScans": [
+        381,
+        382,
+        383,
+        384,
+        390
+      ],
+      "expectedPdfEnd": 385,
+      "pdfEnd": 390
+    },
+    {
+      "documentId": "v12-0228",
+      "operation": "removeScan",
+      "scan": 390,
+      "oldPageText": "\n2 . 加强贸易出入口的管理，保护工商业，繁荣市场，提离人民购买力，否则堯成上述任务有困难。\n3•加强缉私工作，不让有点滴偷漏，以保证完成任务。\n4 . 继续军事胜利，扩大地区，并收复原来老边区所属三边、陇东的敌占城市盐池子。只有以新补逝〔旧〕，以长补讣〔短〕，地区相抵下才能完成任务。\n(七）干部何题^值此人民解放战争接近最后胜利，形势逐渐开展，地区不断扩大，西北大部城市之解放指日可得之际。\n推翻蒋制，建立新政权，各项工作多描人，W 此对干部配备是目前一项有敌要准备的工作。我税务系统自一九四八年七月至四九年六月窬i 备八十个县的税工干部，共八百四十人，分两期准备应用，今年准备八十个县的，明年准备六十个县的，其组织机构如下：\n每十县为一分区，每分区设一税务分局，每分局设干部五人，计：局长、秘书、主任、会计、登统计各一人。每县局设干部四人，计：局长、会计、发票、登统计各一人。每县设六个税所，每所三人，计：所长、发票、征收员各一人。\n今年二十个县所窬干部二百一十人，明年所需干部（六十个县的）六百三十人，共计为八百四十人，即需事先有计划有步骤的来准侪。",
+      "canonicalScans": [
+        385,
+        386,
+        387,
+        388,
+        389
+      ],
+      "expectedPdfEnd": 390,
+      "pdfEnd": 389
+    }
+  ],
+  "originalSequence": {
+    "end384": "为了完成上述任务，必需具备下列条件：\n1. 加强老干部教育，提高干部工作技术，精通业务，培养并提拔新干部。",
+    "beginning390": "2. 加强贸易出入口的管理，保护工商业，繁荣市场，提高人民购买力，否则完成上述任务有困难。",
+    "insertedIndependentSection": [
+      385,
+      386,
+      387,
+      388,
+      389
+    ],
+    "nextDocumentOn390": "v12-0229"
+  },
+  "notes": [
+    "The census spans scans 385–389 and ends at the fifth note on scan 389. The tax estimate starts at scan 381, resumes at scan 390 (condition 2 directly follows condition 1, printed on scan 384), and ends before the independent v12-0229 title on scan 390.",
+    "Use explicit canonical scans for the short skip between 384 and 390. Do not globally hide scan numbers with no indexed text, since other documents may have untranscribed printed pages.",
+    "Some dark/broken census digits were checked with cloud-enlarged pixel crops. Several printed row sums or grouping separators are inconsistent; figures with unusual printed grouping such as scan 389 '69,14,691.4' were kept. Do not silently use arithmetic to replace clear printed values.",
+    "The original uses bracketed corrections in scan 390's '以新补逝〔旧〕，以长补讣〔短〕'; the two faint corrected glyphs before brackets are retained from the prior transcription."
+  ]
+}
