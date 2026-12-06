@@ -1,0 +1,30 @@
+name: Recheck all SGN scans against the current publication
+on:
+  push:
+    branches: [ocr-proof-remaining-20261206]
+    paths: ['.github/sgn-proof/**', '.github/workflows/sgn-remaining-proof.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  rescore:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/sgn-proof/
+            /data/books/sgn/catalog.js
+            /data/books/sgn/text/
+      - run: python -u .github/sgn-proof/remaining.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remaining-page-ledger
+          path: queue/
+          retention-days: 14
