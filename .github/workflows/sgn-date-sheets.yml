@@ -1,0 +1,23 @@
+name: Display original SGN date lines for extended proofreading
+on:
+  push:
+    branches: [ocr-proof-date-sheets2-20261206]
+    paths: ['.github/sgn-date-proof/**', '.github/workflows/sgn-date-sheets.yml']
+permissions:
+  contents: read
+jobs:
+  crops:
+    name: Sheet ${{ matrix.group }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/sgn-date-proof
+      - run: python -m pip install pillow
+      - run: python -u .github/sgn-date-proof/sheets.py ${{ matrix.group }}
