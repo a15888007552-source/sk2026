@@ -1,0 +1,48 @@
+name: SGN fortieth proof publication
+on:
+  push:
+    branches: [ocr-proof-round40-20261206]
+    paths: ['.github/sgn-release/**', '.github/workflows/sgn-checked-publication.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 16
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/sgn-release/
+            /data/books/sgn/catalog.js
+            /data/books/sgn/text/
+            /data/library.js
+            /index.html
+      - name: Apply source-checked edits and validate offsets
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth 1 origin refs/heads/main
+          base=$(git rev-parse FETCH_HEAD)
+          git diff --exit-code "$base" -- data/books/sgn data/library.js index.html
+          python -u .github/sgn-release/apply.py "$base"
+          git diff --check
+          changed=$(git diff --name-only)
+          test -n "$changed"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/sgn-release.index"
+          git read-tree "$base"
+          while IFS= read -r path; do
+            case "$path" in
+              data/books/sgn/text/v[0-9][0-9].js|data/books/sgn/catalog.js|data/library.js|index.html) git add -- "$path" ;;
+              *) echo "Unexpected release path: $path"; exit 1 ;;
+            esac
+          done <<< "$changed"
+          tree=$(git write-tree)
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          publication=$(git commit-tree "$tree" -p "$base" -m 'Proofread SGN tables and prose against the original scans')
+          target="sgn-checked-20261206-$GITHUB_RUN_ID"
+          git push origin "$publication:refs/heads/$target"
+          echo "PUBLICATION $publication $target BASE $base TREE $tree"
