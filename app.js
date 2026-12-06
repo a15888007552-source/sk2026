@@ -178,7 +178,9 @@ async function loadTexts(onlyJobs) {
       const job = TEXT_QUEUE.shift();
       if (!job) break;
       const [b, vol] = job;
-      const src = 'data/books/' + b.id + '/text/v' + pad(vol, 2) + '.js';
+      const revision = b.textRevisions?.[vol];
+      const src = 'data/books/' + b.id + '/text/v' + pad(vol, 2) + '.js'
+        + (CAN_FETCH_CACHE && revision ? '?v=' + encodeURIComponent(revision) : '');
       try {
         await loadDataScript(src);
         const arr = ((window.TEXT || {})[b.id + ':' + vol]) || [];

@@ -5,7 +5,8 @@ window.LIBRARY = {
   books: [
     {
       id: "sgn",
-      catalog: "data/books/sgn/catalog.js",
+      catalog: "data/books/sgn/catalog.js?v=20261206",
+      textRevisions: { 1: "20261206" },
       cover: "pages/sgn/cover/v{vv}.webp",   // 每卷封面（可省略，省略则显示书脊色块）
       editor: "《红色档案—延安时期文献档案汇编》编委会",
       place: "西安",
