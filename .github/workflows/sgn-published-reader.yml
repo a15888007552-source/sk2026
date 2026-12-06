@@ -1,0 +1,22 @@
+name: SGN published reader check
+on:
+  push:
+    branches: [ocr-verify-20261206]
+permissions:
+  contents: read
+jobs:
+  reader:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: /.github/ocr-review/
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --no-audit --no-fund playwright@1.52.0
+      - run: npx playwright install chromium --with-deps
+      - run: node .github/ocr-review/verify-reader.cjs
