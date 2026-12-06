@@ -11,15 +11,19 @@ const checks = [
   ['v05-0119', '关中专员公署干部配备表', 'v05/0226.webp', '田润芝'],
   ['v06-0320', '工作技术', 'v06/0542.webp', '1942年11月13日'],
   ['v14-0138', '工商厅备案', 'v14/0272.webp', '存根'],
+  ['v03-0089', '本规程如有未尽事宜', 'v03/0261.webp', '公用粮草的转运'],
+  ['v06-0211', '汇兑管理委员会', 'v06/0328.webp', '四十五人'],
+  ['v14-0203', '干部108', 'v14/0399.webp', '事务人员36人'],
+  ['v14-0231', '2,165,183.81', 'v14/0438.webp', '2,161,500.00'],
 ];
 
 async function waitForRelease() {
   for (let retries = 0; retries < 30; retries += 1) {
     const response = await fetch(base + '?release=sgn-20261206scans-' + retries);
-    if (response.ok && (await response.text()).includes('data/library.js?v=23')) return;
+    if (response.ok && /data\/library\.js\?v=(?:24|25)"/.test(await response.text())) return;
     await new Promise(resolve => setTimeout(resolve, 5000));
   }
-  throw new Error('GitHub Pages has not published reader revision 23');
+  throw new Error('GitHub Pages has not published the updated reader');
 }
 
 async function main() {
@@ -32,7 +36,8 @@ async function main() {
     page.on('pageerror', error => errors.push(error.message));
     for (const [id, term, scan, mustContain] of checks) {
       const query = new URLSearchParams({ q: term });
-      await page.goto(base + '#/doc/sgn:' + id + '?' + query, { waitUntil: 'domcontentloaded' });
+      await page.goto(base + '?release=sgn-20261206tables#/doc/sgn:' + id + '?' + query,
+                      { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(({ scan, mustContain }) => {
         const img = document.querySelector('#scanimg');
         const body = document.querySelector('#rdinner');
