@@ -1,0 +1,350 @@
+/* 文献书库 · 素笺/墨卷传统主题切换 + 书卷浸染与 WebGL2 液态晶透 */
+
+/* 1. 传统「素笺 | 墨卷」切换印笺（2px 直角细线框，不用现代日月图标或胶囊） */
+.mh-r {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.theme-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 2px;
+  border: 1px solid var(--rule2);
+  background: var(--paper);
+  color: var(--mute);
+  font: 400 13px/1 var(--serif);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  white-space: nowrap;
+  flex: none;
+  transition: border-color 0.22s ease, color 0.22s ease, background-color 0.22s ease;
+}
+
+.theme-seal:hover {
+  border-color: var(--btn);
+  color: var(--ink);
+}
+
+.theme-seal:focus-visible {
+  outline: 1px solid var(--btn);
+  outline-offset: 2px;
+}
+
+.theme-seal .ts-div {
+  width: 1px;
+  height: 11px;
+  background: var(--rule2);
+  flex: none;
+}
+
+.theme-seal .ts-opt {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  transition: color 0.2s ease;
+}
+
+:root:not([data-theme="dark"]) .theme-seal .ts-opt[data-mode="light"],
+:root[data-theme="dark"] .theme-seal .ts-opt[data-mode="dark"] {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+:root:not([data-theme="dark"]) .theme-seal .ts-opt[data-mode="light"]::after,
+:root[data-theme="dark"] .theme-seal .ts-opt[data-mode="dark"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -4px;
+  height: 1.5px;
+  background: currentColor;
+}
+
+/* 阅读页（body.is-doc）隐藏页眉时，在粘性红栏右侧显露同步印笺 */
+.theme-seal-nav {
+  display: none;
+}
+
+body.is-doc .theme-seal-nav {
+  display: inline-flex;
+  align-self: center;
+  margin-left: 10px;
+  height: 26px;
+  padding: 0 9px;
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(251, 248, 241, 0.12);
+  color: rgba(255, 255, 255, 0.72);
+}
+
+body.is-doc .theme-seal-nav .ts-div {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+body.is-doc .theme-seal-nav:hover {
+  border-color: rgba(255, 255, 255, 0.56);
+  color: #fff;
+}
+
+:root:not([data-theme="dark"]) body.is-doc .theme-seal-nav .ts-opt[data-mode="light"],
+:root[data-theme="dark"] body.is-doc .theme-seal-nav .ts-opt[data-mode="dark"] {
+  color: #fff;
+}
+
+:root:not([data-theme="dark"]) body.is-doc .theme-seal-nav .ts-opt[data-mode="light"]::after,
+:root[data-theme="dark"] body.is-doc .theme-seal-nav .ts-opt[data-mode="dark"]::after {
+  background: var(--mark);
+}
+
+/* 2. 墨卷深色模式全套书卷配色 */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #15120e;
+  --paper: #1d1914;
+  --ink: #e7dfd0;
+  --ink2: #bdb3a1;
+  --mute: #8e8576;
+  --rule: #322b22;
+  --rule2: #463d31;
+  --blush: #211b15;
+  --boxbg: #231d16;
+  --boxline: #3e3328;
+  --brick: #cf6b5f;
+  --brick2: #a85c54;
+  --btn: #9b3e3c;
+  --accent: #cf6b5f;
+  --accent-soft: rgba(207, 107, 95, 0.16);
+  --mark: rgba(212, 171, 78, 0.28);
+}
+
+:root[data-theme="dark"] .navbar,
+:root[data-theme="dark"] .sitefoot {
+  background: #5a2826;
+  color: #efe7da;
+}
+
+:root[data-theme="dark"] .navbar a {
+  color: #f4ece0;
+  border-color: rgba(255, 255, 255, 0.14);
+}
+
+:root[data-theme="dark"] .navbar .topsearch input,
+:root[data-theme="dark"] .arow select,
+:root[data-theme="dark"] .arow input,
+:root[data-theme="dark"] .arow .pm,
+:root[data-theme="dark"] .tg,
+:root[data-theme="dark"] .adv select,
+:root[data-theme="dark"] .adv input,
+:root[data-theme="dark"] .bigsearch input {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--rule2);
+}
+
+:root[data-theme="dark"] .dbpanel {
+  border-color: #6e3533;
+}
+
+:root[data-theme="dark"] .dbpanel .ph,
+:root[data-theme="dark"] .advmain .tab {
+  background: #6e3533;
+  color: #f6efe3;
+}
+
+:root[data-theme="dark"] .dbpanel .tree,
+:root[data-theme="dark"] .dbpanel .tfoot {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .hit:hover,
+:root[data-theme="dark"] .toc tr:hover td,
+:root[data-theme="dark"] tr.rowlink:hover td,
+:root[data-theme="dark"] .tree .tn:hover {
+  background: #272119;
+}
+
+:root[data-theme="dark"] .rd-scan,
+:root[data-theme="dark"] .rd-text {
+  background: #12100c;
+}
+
+:root[data-theme="dark"] .rd-text .inner {
+  background: #1d1914;
+  color: #e7dfd0;
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.48);
+}
+
+:root[data-theme="dark"] .scanbar {
+  background: var(--bg);
+  border-bottom-color: var(--rule);
+}
+
+:root[data-theme="dark"] .rd-tools .ib,
+:root[data-theme="dark"] .scanbar button,
+:root[data-theme="dark"] .pager a,
+:root[data-theme="dark"] .yt,
+:root[data-theme="dark"] .mt2,
+:root[data-theme="dark"] .facet .fi:hover {
+  background: var(--paper);
+  color: var(--ink);
+  border-color: var(--rule2);
+}
+
+:root[data-theme="dark"] .pager .on,
+:root[data-theme="dark"] .vlist a.on,
+:root[data-theme="dark"] .yt.on,
+:root[data-theme="dark"] .mt2.on {
+  background: var(--btn);
+  border-color: var(--btn);
+  color: #faf5eb;
+}
+
+:root[data-theme="dark"] .scanwrap img {
+  filter: sepia(0.18) brightness(0.84) contrast(1.06);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-theme="dark"] mark {
+  background: var(--mark);
+  color: #f6ead2;
+}
+
+:root[data-theme="dark"] .dlg .box {
+  background: var(--paper);
+  border: 1px solid var(--rule2);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .dlg .cite {
+  background: var(--bg);
+  border-color: var(--rule2);
+  color: var(--ink);
+}
+
+:root[data-theme="dark"] .toast {
+  background: #2c241c;
+  color: #f3ece0;
+  border: 1px solid var(--rule2);
+}
+
+:root[data-theme="dark"] #lm-shelf {
+  stroke: var(--rule2);
+}
+
+:root[data-theme="dark"] #lm-book-body {
+  fill: var(--btn);
+}
+
+:root[data-theme="dark"] #lm-book-detail rect {
+  fill: #e4dac7;
+}
+
+:root[data-theme="dark"] .logo-cn {
+  color: var(--accent);
+}
+
+/* 3. 宣纸水墨漫染与卡片指针浸润（挂载在 html[data-sk-glass] 避免被 app.js route() 覆盖 body.className） */
+:root[data-sk-glass="1"] body {
+  background-image:
+    radial-gradient(115% 80% at 50% 0%, color-mix(in srgb, #9a7b2e 4%, transparent), transparent 60%),
+    radial-gradient(110% 80% at 50% 100%, color-mix(in srgb, var(--btn) 3.5%, transparent), transparent 64%);
+}
+
+:root[data-sk-glass="1"] .hit,
+:root[data-sk-glass="1"] .advbox,
+:root[data-sk-glass="1"] .bk-vols a {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+:root[data-sk-glass="1"] .hit > *:not(.sk-scroll-soak):not(.sk-ink-ripple),
+:root[data-sk-glass="1"] .advbox > *:not(.sk-scroll-soak):not(.sk-ink-ripple),
+:root[data-sk-glass="1"] .bk-vols a > *:not(.sk-scroll-soak):not(.sk-ink-ripple) {
+  position: relative;
+  z-index: 1;
+}
+
+.sk-scroll-soak {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  opacity: 0;
+  background:
+    radial-gradient(
+      340px 200px at var(--sk-mx, 50%) var(--sk-my, 50%),
+      color-mix(in srgb, #9a7b2e 10%, transparent) 0%,
+      color-mix(in srgb, var(--btn) 5%, transparent) 44%,
+      transparent 76%
+    ),
+    linear-gradient(
+      115deg,
+      color-mix(in srgb, var(--btn) 3%, transparent),
+      transparent 55%,
+      color-mix(in srgb, #9a7b2e 4%, transparent)
+    );
+  transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root[data-sk-glass="1"] .hit:hover .sk-scroll-soak,
+:root[data-sk-glass="1"] .advbox:hover .sk-scroll-soak,
+:root[data-sk-glass="1"] .bk-vols a:hover .sk-scroll-soak {
+  opacity: 1;
+}
+
+.sk-ink-ripple {
+  position: absolute;
+  left: var(--rx, 50%);
+  top: var(--ry, 50%);
+  width: 22px;
+  height: 22px;
+  margin-left: -11px;
+  margin-top: -11px;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 0;
+  background: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--btn) 20%, transparent) 0%,
+    color-mix(in srgb, #9a7b2e 12%, transparent) 52%,
+    transparent 74%
+  );
+  transform: scale(0.4);
+  opacity: 0.9;
+  animation: sk-ink-bloom 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes sk-ink-bloom {
+  0% { transform: scale(0.4); opacity: 0.9; }
+  100% { transform: scale(24); opacity: 0; }
+}
+
+@media (max-width: 640px) {
+  .mh-r {
+    gap: 8px;
+  }
+  .theme-seal {
+    height: 25px;
+    padding: 0 7px;
+    font-size: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-scroll-soak,
+  .sk-ink-ripple {
+    animation: none !important;
+    transition: none !important;
+  }
+}
