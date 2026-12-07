@@ -1,6 +1,6 @@
-/* 文献书库 · 素笺/墨卷传统主题切换 + 书卷浸染与 WebGL2 液态晶透 */
+/* 文献书库 · 明暗模式切换（☾ / ☀ 传统细线平印） + 书卷浸染与水墨转场 */
 
-/* 1. 传统「素笺 | 墨卷」切换印笺（2px 直角细线框，不用现代日月图标或胶囊） */
+/* 1. 传统平印明暗切换按钮（保留原版细线直角，不做凹凸玻璃框） */
 .mh-r {
   display: inline-flex;
   align-items: center;
@@ -12,24 +12,22 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 7px;
-  height: 28px;
-  padding: 0 10px;
-  border-radius: 2px;
+  background: transparent;
   border: 1px solid var(--rule2);
-  background: var(--paper);
-  color: var(--mute);
+  border-radius: 2px;
+  padding: 5px 10px;
   font: 400 13px/1 var(--serif);
   letter-spacing: 0.1em;
+  color: var(--mute);
   cursor: pointer;
   white-space: nowrap;
   flex: none;
-  transition: border-color 0.22s ease, color 0.22s ease, background-color 0.22s ease;
+  transition: border-color 0.2s ease, color 0.2s ease;
 }
 
 .theme-seal:hover {
   border-color: var(--btn);
-  color: var(--ink);
+  color: var(--btn);
 }
 
 .theme-seal:focus-visible {
@@ -37,39 +35,7 @@
   outline-offset: 2px;
 }
 
-.theme-seal .ts-div {
-  width: 1px;
-  height: 11px;
-  background: var(--rule2);
-  flex: none;
-}
-
-.theme-seal .ts-opt {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  line-height: 1;
-  transition: color 0.2s ease;
-}
-
-:root:not([data-theme="dark"]) .theme-seal .ts-opt[data-mode="light"],
-:root[data-theme="dark"] .theme-seal .ts-opt[data-mode="dark"] {
-  color: var(--accent);
-  font-weight: 700;
-}
-
-:root:not([data-theme="dark"]) .theme-seal .ts-opt[data-mode="light"]::after,
-:root[data-theme="dark"] .theme-seal .ts-opt[data-mode="dark"]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -4px;
-  height: 1.5px;
-  background: currentColor;
-}
-
-/* 阅读页（body.is-doc）隐藏页眉时，在粘性红栏右侧显露同步印笺 */
+/* 阅读页（body.is-doc）隐藏页眉时，在粘性红栏右侧显示同等平印按钮 */
 .theme-seal-nav {
   display: none;
 }
@@ -78,30 +44,15 @@ body.is-doc .theme-seal-nav {
   display: inline-flex;
   align-self: center;
   margin-left: 10px;
-  height: 26px;
-  padding: 0 9px;
-  border-color: rgba(255, 255, 255, 0.28);
-  background: rgba(251, 248, 241, 0.12);
-  color: rgba(255, 255, 255, 0.72);
-}
-
-body.is-doc .theme-seal-nav .ts-div {
-  background: rgba(255, 255, 255, 0.28);
+  padding: 4px 9px;
+  border-color: rgba(255, 255, 255, 0.34);
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 body.is-doc .theme-seal-nav:hover {
-  border-color: rgba(255, 255, 255, 0.56);
+  border-color: #fff;
   color: #fff;
-}
-
-:root:not([data-theme="dark"]) body.is-doc .theme-seal-nav .ts-opt[data-mode="light"],
-:root[data-theme="dark"] body.is-doc .theme-seal-nav .ts-opt[data-mode="dark"] {
-  color: #fff;
-}
-
-:root:not([data-theme="dark"]) body.is-doc .theme-seal-nav .ts-opt[data-mode="light"]::after,
-:root[data-theme="dark"] body.is-doc .theme-seal-nav .ts-opt[data-mode="dark"]::after {
-  background: var(--mark);
 }
 
 /* 2. 墨卷深色模式全套书卷配色 */

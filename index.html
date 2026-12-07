@@ -7,7 +7,7 @@
 <title>文献书库</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <link rel="stylesheet" href="style.css?v=17">
-<link rel="stylesheet" href="sk2026-liquid-glass.css?v=2">
+<link rel="stylesheet" href="sk2026-liquid-glass.css?v=3">
 <script>
 (function(){
   try {
@@ -62,11 +62,7 @@
     </a>
     <div class="mh-r">
       <span class="loadstate" id="loadstate"></span>
-      <button type="button" class="theme-seal" id="theme-toggle" role="switch" aria-checked="false" aria-label="切换素笺浅色与墨卷深色阅读模式" title="切换素笺 / 墨卷">
-        <span class="ts-opt" data-mode="light">素笺</span>
-        <span class="ts-div" aria-hidden="true"></span>
-        <span class="ts-opt" data-mode="dark">墨卷</span>
-      </button>
+      <button type="button" class="theme-seal" id="theme-toggle" aria-label="切换明暗" title="切换明暗">☾ / ☀</button>
     </div>
   </div>
 </header>
@@ -79,11 +75,7 @@
     <form class="topsearch" id="topsearch" autocomplete="off">
       <input name="q" type="search" placeholder="快速检索…" aria-label="快速检索">
     </form>
-    <button type="button" class="theme-seal theme-seal-nav" id="nav-theme-toggle" role="switch" aria-checked="false" aria-label="切换素笺浅色与墨卷深色阅读模式" title="切换素笺 / 墨卷">
-      <span class="ts-opt" data-mode="light">素笺</span>
-      <span class="ts-div" aria-hidden="true"></span>
-      <span class="ts-opt" data-mode="dark">墨卷</span>
-    </button>
+    <button type="button" class="theme-seal theme-seal-nav" id="nav-theme-toggle" aria-label="切换明暗" title="切换明暗">☾ / ☀</button>
   </div>
 </nav>
 <main id="app"></main>
@@ -235,6 +227,6 @@
   });
 })();
 </script>
-<script type="module" src="liquid-glass/sk2026-bridge.js?v=2"></script>
+<script type="module" src="liquid-glass/sk2026-bridge.js?v=3"></script>
 </body>
 </html>
