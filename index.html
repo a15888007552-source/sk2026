@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>文献书库</title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
-<link rel="stylesheet" href="style.css?v=17">
-<link rel="stylesheet" href="sk2026-liquid-glass.css?v=3">
+<link rel="stylesheet" href="style.css?v=18">
+<link rel="stylesheet" href="sk2026-liquid-glass.css?v=4">
 <script>
 (function(){
   try {
@@ -83,9 +83,11 @@
 <div class="toast" id="toast"></div>
 <script src="data/library.js?v=77"></script>
 <script src="data/t2s.js"></script>
-<script src="app.js?v=18"></script>
+<script src="app.js?v=19"></script>
 <script>
 (function(){
+  const morph = new URLSearchParams(location.search).get('morph');
+  if (morph === null) return;
   const logo = document.getElementById('brand-logo');
   const stemR = document.getElementById('lm-stem-r');
   const bookG = document.getElementById('lm-book-g');
@@ -176,57 +178,29 @@
     }
   }
 
-  let rafId = null;
-  function play(delayMs) {
-    if (rafId) cancelAnimationFrame(rafId);
-    applyFrame(0);
-    const dur = 2650;
-    const t0 = performance.now() + (delayMs || 0);
-    function step(now) {
-      if (now < t0) { rafId = requestAnimationFrame(step); return; }
-      const p = clamp((now - t0) / dur, 0, 1);
-      applyFrame(p);
-      if (p < 1) {
-        rafId = requestAnimationFrame(step);
-      } else {
-        rafId = null;
-      }
-    }
-    rafId = requestAnimationFrame(step);
-  }
-
-  const KEY = 'snnu_logo_morphed';
-  let seen = false;
-  try { seen = localStorage.getItem(KEY) === '1'; } catch {}
-  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const qp = new URLSearchParams(location.search);
-  if (qp.has('morph')) {
-    applyFrame(parseFloat(qp.get('morph')) || 0.55);
-  } else if (reduced || seen) {
-    applyFrame(1);
-  } else {
-    try { localStorage.setItem(KEY, '1'); } catch {}
-    play(380);
-  }
+  applyFrame(parseFloat(morph) || 0.55);
 })();
 </script>
 <script>
 (function(){
-  function toggleFallback() {
-    var dark = document.documentElement.getAttribute('data-theme') === 'dark';
-    var next = dark ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    try { localStorage.setItem('sk2026_theme', next); } catch (e) {}
-    document.querySelectorAll('#theme-toggle, #nav-theme-toggle').forEach(function(b){
-      b.setAttribute('aria-checked', next === 'dark' ? 'true' : 'false');
+  const toggles = document.querySelectorAll('.theme-seal');
+  function syncTheme(dark) {
+    for (const button of toggles) {
+      button.setAttribute('aria-pressed', String(dark));
+      button.title = dark ? '切回浅色' : '切至深色';
+    }
+  }
+  syncTheme(document.documentElement.dataset.theme === 'dark');
+  for (const button of toggles) {
+    button.addEventListener('click', () => {
+      const dark = document.documentElement.dataset.theme !== 'dark';
+      const theme = dark ? 'dark' : 'light';
+      document.documentElement.dataset.theme = theme;
+      syncTheme(dark);
+      try { localStorage.setItem('sk2026_theme', theme); } catch {}
     });
   }
-  ['theme-toggle', 'nav-theme-toggle'].forEach(function(id){
-    var el = document.getElementById(id);
-    if (el) el.addEventListener('click', toggleFallback);
-  });
 })();
 </script>
-<script type="module" src="liquid-glass/sk2026-bridge.js?v=3"></script>
 </body>
 </html>

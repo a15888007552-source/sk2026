@@ -187,7 +187,7 @@ async function loadTexts(onlyJobs) {
         arr.forEach(x => TEXT.set(b.id + ':' + x.id, x));
         if (window.TEXT) delete window.TEXT[b.id + ':' + vol];
         st.textDone++;
-        if (rd && rd.d.book === b.id && rd.d.vol === vol && !rd.T && parseHash().name === 'doc') route();
+        if (rd && rd.d.book === b.id && rd.d.vol === vol && !rd.T && parseHash().uid === rd.d.uid) rd.loadText();
       } catch (e) {
         console.error('全文载入失败', e);
         st.textFailed.push(job);
@@ -201,7 +201,8 @@ async function loadTexts(onlyJobs) {
   showLoad();
   matchCache.q = null;
   const r = parseHash();
-  if (r.name === 'search' || r.name === 'doc') route();
+  if (r.name === 'search') route();
+  if (r.name === 'doc' && rd && !rd.T) renderPageText(rd.page);
 }
 function showLoad() {
   const el = document.getElementById('loadstate');
@@ -259,11 +260,18 @@ function hilite(str, re) {
 
 /* 按 q 匹配全部文件（不含筛选），结果缓存 */
 const matchCache = { q: null, list: null };
-function matchAll(q) {
+async function matchAll(q, clauses, revision) {
   if (matchCache.q === q && matchCache.x === EXACT && matchCache.list) return matchCache.list;
-  const clauses = parseQuery(q), hre = hiliteRe(clauses), list = [];
+  const list = [];
+  let sliceStart = performance.now();
   for (const d of DOCS) {
-    if (!clauses.length) { list.push({ d, score: 0, hits: [] }); continue; }
+    if (!clauses.length) { list.push({ d, score: 0 }); continue; }
+    if (performance.now() - sliceStart >= 6) {
+      if (window.scheduler?.yield) await window.scheduler.yield();
+      else await new Promise(resolve => setTimeout(resolve, 0));
+      if (revision !== routeRevision) return null;
+      sliceStart = performance.now();
+    }
     const T = (TEXT.get(d.uid) || {}).t || '';
     let ok = true, score = 0;
     for (const c of clauses) {
@@ -273,7 +281,7 @@ function matchAll(q) {
       if (c.neg ? found : !found) { ok = false; break; }
       if (!c.neg) score += n + inTitle * 30;
     }
-    if (ok) list.push({ d, score, hits: hre ? allHits(hre, T, 400) : [] });
+    if (ok) list.push({ d, score });
   }
   matchCache.q = q; matchCache.x = EXACT; matchCache.list = list;
   return list;
@@ -300,8 +308,11 @@ function searchHash(o) {
   for (const [k, v] of Object.entries(o)) if (v !== '' && v != null) P.set(k, v);
   return '#/search?' + P.toString();
 }
+let routeRevision = 0;
 window.addEventListener('hashchange', route);
 function route() {
+  routeRevision++;
+  document.querySelector('dialog.dlg[open]')?.close();
   const r = parseHash();
   document.body.className = 'is-' + r.name;
   document.querySelectorAll('.navbar a').forEach(a => a.classList.toggle('on',
@@ -498,7 +509,10 @@ function coverFan(b, size) {
 function bindFans(root) {
   root.querySelectorAll('.fanbox').forEach(box => {
     const cap = box.querySelector('.fan-cap'), def = cap.textContent;
-    box.querySelectorAll('.fc').forEach(a => { a.onmouseenter = () => { cap.textContent = a.dataset.cap; cap.classList.add('on'); }; a.onmouseleave = () => { cap.textContent = def; cap.classList.remove('on'); }; });
+    for (const link of box.querySelectorAll('.fc')) {
+      link.onmouseenter = link.onfocus = () => { cap.textContent = link.dataset.cap; };
+      link.onmouseleave = link.onblur = () => { cap.textContent = def; };
+    }
   });
 }
 
@@ -524,7 +538,8 @@ function viewNav() {
 }
 
 /* ---------- 检索结果 ---------- */
-function viewSearch(r) {
+async function viewSearch(r) {
+  const revision = routeRevision;
   const P = r.P, q = P.get('q') || '', b = P.get('b') || '', vs = (P.get('v') || '').split(',').filter(Boolean).map(Number), v = vs.length === 1 ? vs[0] : 0, y = P.get('y') || '', k = P.get('k') || '', m = P.get('m') || '';
   const bs = b ? b.split(',') : [];
   EXACT = m === 'exact'; if (q) sessionStorage.lastQ = q;
@@ -535,7 +550,11 @@ function viewSearch(r) {
     $app.innerHTML = `<div class="results"><div></div><div class="empty">正在载入全文（${st.textDone}/${st.textTotal}），稍候自动出结果…</div></div>`;
     return;
   }
-  const all = matchAll(q);
+  if (clauses.length && (matchCache.q !== q || matchCache.x !== EXACT)) {
+    $app.innerHTML = '<div class="empty" role="status">正在检索…</div>';
+  }
+  const all = await matchAll(q, clauses, revision);
+  if (!all || revision !== routeRevision) return;
   const [y1, y2] = y ? (y.includes('-') ? y.split('-').map(Number) : [+y, +y]) : [0, 0];
   const pass = (x, skip) => {
     const d = x.d;
@@ -607,15 +626,16 @@ function hitHtml(x, q, hre) {
   const meta = [BOOKS.size > 1 ? b.short || b.title : '', volLabel(b, d.vol), pageLabel(b, d.vol, d.pdf_start), dateLabel(d), d.kind && d.kind !== '其他' ? d.kind : '']
     .filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
   let snips = '';
-  if (T && x.hits.length) {
+  const hits = T && hre ? allHits(hre, T.t, 400) : [];
+  if (hits.length) {
     const wins = []; let end = -1;
-    x.hits.forEach(([a, len], hi) => { if (a >= end && wins.length < 2) { wins.push([a, len, hi]); end = a + len + 60; } });
+    hits.forEach(([a, len], hi) => { if (a >= end && wins.length < 2) { wins.push([a, len, hi]); end = a + len + 60; } });
     snips = wins.map(([a, len, hi]) => {
       const s = Math.max(0, a - 40), e = Math.min(T.t.length, a + len + 50);
       const txt = T.t.slice(s, e).replace(/[-]/g, '').replace(/\n/g, ' ');
       return `<a class="snip" href="#/doc/${d.uid}?q=${encodeURIComponent(q)}&h=${hi}"><span class="pg">${pageLabel(b, d.vol, pageAt(T.p, a))}</span>${s > 0 ? '…' : ''}${hilite(txt, hre)}${e < T.t.length ? '…' : ''}</a>`;
     }).join('');
-    if (x.hits.length > wins.length) snips += `<div class="more">本文共 ${x.hits.length >= 400 ? '400+' : x.hits.length} 处命中</div>`;
+    if (hits.length > wins.length) snips += `<div class="more">本文共 ${hits.length >= 400 ? '400+' : hits.length} 处命中</div>`;
   }
   return `<div class="hit"><a class="t" href="#/doc/${d.uid}${qs}">${titleHtml(d, hre)}</a><div class="meta">${meta}</div>${snips}</div>`;
 }
@@ -716,7 +736,7 @@ function viewVol(r) {
     mrow.querySelectorAll('.mt2').forEach(btn => btn.onclick = () => {
       const row = document.getElementById('ym-' + btn.dataset.k), bar = document.getElementById('ybar');
       const top = row.getBoundingClientRect().top + scrollY - bar.offsetHeight - document.querySelector('.navbar').offsetHeight - 4;
-      scrollTo({ top, behavior: 'smooth' });
+      scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     });
     sessionStorage['volY:' + b.id + ':' + r.vol] = y;
   }
@@ -749,7 +769,6 @@ function viewDoc(r) {
   const b = BOOKS.get(d.book), T = TEXT.get(d.uid), q = r.P.get('q') || '';
   if (!T) prioritizeVol(d.book, d.vol);
   const clauses = parseQuery(q), hre = hiliteRe(clauses);
-  const hits = T && hre ? mergeHits(allHits(hre, T.t, 2000)) : [];
   const parent = d.parent ? DOC.get(d.book + ':' + d.parent) : null;
   const kids = b.docs.filter(x => x.parent === d.id);
   const prev = b.docs[d.i - 1], next = b.docs[d.i + 1];
@@ -766,7 +785,7 @@ function viewDoc(r) {
         <div class="meta"><span>${esc(dateLabel(d))}${d.date_inherited ? '（随主件）' : ''}</span><span>${esc(volLabel(b, d.vol))}${esc(pages)}</span>${d.kind && d.kind !== '其他' ? `<span>${esc(d.kind)}</span>` : ''}</div>
       </div>
       <div class="rd-tools">
-        ${hits.length ? `<span class="hitnav"><button class="ib" id="hprev" title="上一处">‹</button><span id="hpos" class="num"></span><button class="ib" id="hnext" title="下一处">›</button></span>` : ''}
+        <span class="hitnav" hidden><button class="ib" id="hprev" title="上一处">‹</button><span id="hpos" class="num"></span><button class="ib" id="hnext" title="下一处">›</button></span>
         <button class="ib" id="cite">引用</button>
         <button class="ib" id="copytext">复制全文</button>
         <button class="ib" id="dprev" ${prev ? '' : 'disabled'} title="${prev ? esc(prev.title) : ''}">上一份</button>
@@ -781,8 +800,7 @@ function viewDoc(r) {
       </div>
     </div>
   </div>`;
-  const segs = T ? T.p.map(([pdf, off], k) => ({ pdf, a: off, b: k + 1 < T.p.length ? T.p[k + 1][1] : T.t.length })) : [];
-  rd = { d, b, T, segs, kids, qs, prev, next, page: d.pdf_start, hits, cur: -1 };
+  rd = { d, b, T: null, segs: [], kids, qs, prev, next, page: d.pdf_start, hits: [], cur: -1, loadText };
   const $ = id => document.getElementById(id);
   const turn = dir => {
     const sequence = d.pdf_sequence;
@@ -797,19 +815,45 @@ function viewDoc(r) {
   };
   $('pprev').onclick = () => turn(-1);
   $('pnext').onclick = () => turn(1);
-  document.onkeydown = e => { if (!rd || parseHash().name !== 'doc' || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'ArrowRight') turn(1); if (e.key === 'ArrowLeft') turn(-1); };
+  document.onkeydown = e => {
+    if (parseHash().name !== 'doc' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest('dialog,input,select,textarea,[contenteditable]')) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      turn(e.key === 'ArrowRight' ? 1 : -1);
+    }
+  };
   $('zoom').onclick = e => { const w = $('scanwrap'); w.classList.toggle('zoom'); e.target.textContent = w.classList.contains('zoom') ? '整页' : '放大'; };
   $('openimg').onclick = () => window.open(imgSrc(b, d.vol, rd.page), '_blank');
   $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);
   $('dnext').onclick = () => next && go('#/doc/' + next.uid + qs);
   $('cite').onclick = () => citeDialog(d, b);
-  $('copytext').onclick = () => T && copy(d.title + '\n\n' + T.t.replace(/[\ue000-\ue004]/g, '') + '\n\n' + citeStrings(d, b)[1]);
-  setScan(d.pdf_start);
-  if (hits.length) {
-    $('hprev').onclick = () => gotoHit(rd.cur - 1);
-    $('hnext').onclick = () => gotoHit(rd.cur + 1);
-    gotoHit(Math.min(+r.P.get('h') || 0, hits.length - 1));
+  $('copytext').onclick = () => rd.T && copy(d.title + '\n\n' + rd.T.t.replace(/[\ue000-\ue004]/g, '') + '\n\n' + citeStrings(d, b)[1]);
+  function loadText() {
+    const text = TEXT.get(d.uid);
+    if (!text) return;
+    rd.T = text;
+    rd.segs = text.p.map(([pdf, off], k) => ({ pdf, a: off, b: text.p[k + 1]?.[1] ?? text.t.length }));
+    rd.hits = hre ? mergeHits(allHits(hre, text.t, 2000)) : [];
+    $('copytext').disabled = false;
+    if (rd.hits.length) {
+      $app.querySelector('.hitnav').hidden = false;
+      $('hprev').onclick = () => gotoHit(rd.cur < 0 ? rd.hits.length - 1 : rd.cur - 1);
+      $('hnext').onclick = () => gotoHit(rd.cur + 1);
+    }
+    if (rd.page === d.pdf_start && rd.hits.length) {
+      const hit = Math.max(0, Math.min(Math.trunc(Number(r.P.get('h'))) || 0, rd.hits.length - 1));
+      rd.cur = hit;
+      setScan(pageAt(text.p, rd.hits[hit][0]));
+      gotoHit(hit);
+    } else {
+      setScan(rd.page);
+      if (rd.hits.length) $('hpos').textContent = '0 / ' + rd.hits.length;
+    }
   }
+  $('copytext').disabled = !T;
+  if (T) loadText();
+  else setScan(d.pdf_start);
 }
 function mergeHits(h) { const out = []; h.forEach(([a, l]) => { const last = out[out.length - 1]; if (last && a <= last[0] + last[1]) last[1] = Math.max(last[1], a + l - last[0]); else out.push([a, l]); }); return out; }
 /* 一页的文字：t 为该页文字，hits 为 [起点, 长度, 全局序号]（起点相对本页） */
@@ -848,7 +892,9 @@ function renderPageText(pdf) {
 function gotoHit(i) {
   if (!rd || !rd.hits.length) return;
   i = (i + rd.hits.length) % rd.hits.length; rd.cur = i;
-  if (rd.T) setScan(pageAt(rd.T.p, rd.hits[i][0]));
+  const pdf = pageAt(rd.T.p, rd.hits[i][0]);
+  if (rd.page !== pdf) setScan(pdf);
+  else document.querySelectorAll('#rdinner mark.cur').forEach(m => m.classList.remove('cur'));
   const ms = document.querySelectorAll(`#rdinner mark[data-h="${i}"]`);
   ms.forEach(m => m.classList.add('cur'));
   if (ms[0]) ms[0].scrollIntoView({ block: 'nearest' });
@@ -857,27 +903,38 @@ function gotoHit(i) {
 function setScan(pdf) {
   const { b, d } = rd, v = b.vol[d.vol];
   pdf = Math.max(1, Math.min(v.pdf_pages, pdf)); rd.page = pdf;
-  const img = document.getElementById('scanimg'), wrap = document.getElementById('scanwrap');
+  const src = imgSrc(b, d.vol, pdf);
+  const img = document.getElementById('scanimg');
+  if (img.dataset.pageSrc !== src) {
+    img.dataset.pageSrc = src;
+    loadScanImage(img, src);
+    const following = d.pdf_sequence ? d.pdf_sequence[d.pdf_sequence.indexOf(pdf) + 1] : pdf + 1;
+    if (following && following <= v.pdf_pages) {
+      const next = new Image();
+      next.fetchPriority = 'low';
+      next.src = imgSrc(b, d.vol, following);
+    }
+  }
+  const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
+  document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
+  renderPageText(pdf);
+}
+function loadScanImage(img, baseSrc) {
+  const wrap = img.parentElement;
   wrap.querySelector('.noimg')?.remove(); img.style.display = '';
   img.decoding = 'async';
-  const baseSrc = imgSrc(b, d.vol, pdf);
   let retried = false;
   img.onerror = () => {
     if (!retried && CAN_FETCH_CACHE) {
       retried = true;
-      setTimeout(() => { if (rd && rd.page === pdf) img.src = baseSrc + '?r=1'; }, 500);
+      setTimeout(() => { if (img.isConnected && img.getAttribute('src') === baseSrc) img.src = baseSrc + '?r=1'; }, 500);
       return;
     }
     img.style.display = 'none';
     if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图缺失。</div>');
   };
-  img.classList.remove('in'); img.onload = () => img.classList.add('in');
+  img.fetchPriority = 'high';
   img.src = baseSrc;
-  const following = d.pdf_sequence ? d.pdf_sequence[d.pdf_sequence.indexOf(pdf) + 1] : pdf + 1;
-  if (following && following <= v.pdf_pages) { const nxt = new Image(); nxt.decoding = 'async'; nxt.src = imgSrc(b, d.vol, following); }
-  const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
-  document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
-  renderPageText(pdf);
 }
 function citeStrings(d, b) {
   const pp = documentPrintedPages(d, b);
@@ -888,16 +945,19 @@ function citeStrings(d, b) {
 }
 function citeDialog(d, b) {
   const [gbt, foot] = citeStrings(d, b);
-  const el = document.createElement('div'); el.className = 'dlg';
-  el.innerHTML = `<div class="box"><h3>引用本文件</h3>
+  const el = document.createElement('dialog'); el.className = 'dlg';
+  el.setAttribute('aria-labelledby', 'citation-title');
+  el.innerHTML = `<div class="box"><h3 id="citation-title">引用本文件</h3>
     <div class="lab">脚注格式</div><div class="cite">${esc(foot)}</div>
     <div class="lab">参考文献（GB/T 7714）</div><div class="cite">${esc(gbt)}</div>
     <div class="row"><button class="ib" data-c="0">复制脚注</button><button class="ib" data-c="1">复制参考文献</button><button class="btn sm" data-x>关闭</button></div></div>`;
   el.onclick = e => {
-    if (e.target === el || e.target.dataset.x !== undefined) el.remove();
+    if (e.target === el || e.target.dataset.x !== undefined) el.close();
     else if (e.target.dataset.c) copy([foot, gbt][+e.target.dataset.c]);
   };
+  el.addEventListener('close', () => el.remove(), { once: true });
   document.body.appendChild(el);
+  el.showModal();
 }
 
 /* ---------- 使用说明 ---------- */

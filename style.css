@@ -114,6 +114,7 @@ body.is-home .topsearch{visibility:hidden}
 .rd-head .meta{font-size:13px;color:var(--mute);margin-top:2px}
 .rd-head .meta span+span:before{content:"·";margin:0 8px;color:var(--rule2)}
 .rd-tools{display:flex;gap:8px;align-items:center}
+.hitnav[hidden]{display:none}
 .hitnav{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--ink2);margin-right:8px}
 .ib{height:32px;min-width:32px;padding:0 10px;border:1px solid var(--rule2);border-radius:6px;background:var(--paper);cursor:pointer;font-size:13px;color:var(--ink2)}
 .ib:hover{border-color:var(--accent);color:var(--accent)}
@@ -177,7 +178,12 @@ body.is-home .topsearch{visibility:hidden}
 .about ul{padding-left:1.2em;margin:0;font-size:14px;line-height:2}
 
 /* cite dialog + toast */
-.dlg{position:fixed;inset:0;background:rgba(31,29,26,.35);display:grid;place-items:center;z-index:50}
+.dlg{border:0;padding:0;background:transparent;color:var(--ink);overflow:visible}
+.dlg::backdrop{background:rgba(31,29,26,.35)}
+@media (prefers-reduced-motion:no-preference){
+  .dlg[open] .box{animation:citation-open 120ms ease-out}
+  @keyframes citation-open{from{opacity:0;transform:translateY(3px)}}
+}
 .dlg .box{width:min(640px,92vw);background:var(--paper);border-radius:10px;padding:22px 24px;box-shadow:0 10px 40px rgba(0,0,0,.2)}
 .dlg h3{margin:0 0 12px;font:600 15px var(--sans)}
 .dlg .cite{font:15px/1.9 var(--serif);padding:12px 14px;background:#fff;border:1px solid var(--rule);border-radius:6px;margin-bottom:10px;user-select:all}
@@ -318,30 +324,26 @@ body.is-doc .masthead,body.is-doc .sitefoot{display:none}
 .fan .fc{position:absolute;left:50%;bottom:var(--lift);width:var(--w);height:var(--h);margin-left:calc(var(--w) / -2);
   transform-origin:50% 270%;transform:rotate(calc(var(--o) * var(--a)));z-index:var(--z);
   background:var(--btn);box-shadow:0 4px 14px rgba(60,20,15,.28),0 1px 2px rgba(0,0,0,.2);border-radius:2px;overflow:hidden;
-  transition:transform .45s cubic-bezier(.2,.8,.2,1),box-shadow .3s;animation:deal .9s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--z) * 35ms)}
+  transition:transform 160ms cubic-bezier(.2,.8,.2,1)}
 .fan .fc img{display:block;width:100%;height:100%;object-fit:cover}
-.fan .fc:hover,.fan .fc.t{transform:rotate(calc(var(--o) * var(--a))) translateY(-34px) scale(1.07);z-index:60;box-shadow:0 14px 30px rgba(60,20,15,.38)}
+.fan .fc:is(:hover,:focus-visible){transform:rotate(calc(var(--o) * var(--a))) translateY(-12px) scale(1.02);z-index:60;box-shadow:0 14px 30px rgba(60,20,15,.38)}
 .fan .fc-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:700 28px/1 var(--serif)}
 .fan .fc img+.fc-n{display:none}
-@keyframes deal{from{transform:rotate(0deg) translateY(30px);opacity:0}}
 .fan-cap{margin-top:-8px;font-size:14px;color:var(--mute);min-height:1.6em;transition:color .2s}
-.fan-cap.on{color:var(--ink);font-weight:700}
 
 .fanbox.sm{width:480px}
 .fan.sm{--w:96px;--h:131px;--lift:70px}
 .bookrow{grid-template-columns:480px minmax(0,1fr) auto;align-items:center}
 
 /* 小交互 */
-.gobtn,.btn,.bk-vols a,.navbar a,.bk-links a{transition:background .2s,color .2s,transform .2s,box-shadow .2s}
-.gobtn:hover{background:var(--brick);transform:translateY(-1px);box-shadow:0 3px 8px rgba(147,58,57,.3)}
+.gobtn,.btn,.bk-vols a,.navbar a,.bk-links a{transition:background-color 120ms,color 120ms,transform 100ms}
+.gobtn:hover{background:var(--brick)}
 .bk-vols a:hover{background:var(--btn);border-color:var(--btn);color:#fff}
 .bk-vols a:hover small{color:#f3dcd6}
 .hit{margin:0 -14px;padding:18px 14px;transition:background .2s}
 .hit:hover{background:var(--boxbg)}
 .tree label{cursor:pointer}
 .tree .tn:hover{background:var(--boxbg)}
-#scanimg{opacity:0;transition:opacity .28s}
-#scanimg.in{opacity:1}
 @media (max-width:1500px){.shelf-book{grid-template-columns:minmax(0,1fr)}.shelf-info{padding:0 20px}}
 .fan.sm:hover,.fan.sm.t{--a:4.6deg}
 .fan{margin-top:8px}
@@ -449,4 +451,14 @@ body{background:var(--bg)}
   .logo-mark{height:34px}
   .logo-sep{height:20px}
   .logo-cn{font-size:21px;letter-spacing:.12em}
+}
+
+button:enabled:active,.bk-vols a:active,.pager a:active{transform:translateY(1px)}
+:where(a,button,input,select):focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.navbar .topsearch input:focus-visible,.bigsearch input:focus-visible{outline:2px solid var(--ink)}
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{transition:none!important;animation:none!important}
+  button:enabled:active,.bk-vols a:active,.pager a:active{transform:none}
+  .fan:hover,.fan.sm:hover{--a:4deg}
+  .fan .fc:is(:hover,:focus-visible){transform:rotate(calc(var(--o) * var(--a)))}
 }
