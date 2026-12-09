@@ -372,10 +372,10 @@ function searchBox(bookId, advFirst) {
     <button class="btn">检索</button>
   </form>
   <div class="hints">
-    <a class="advtoggle" id="advtoggle">高级检索</a><span class="sep">|</span>
+    <button type="button" class="advtoggle" id="advtoggle" aria-expanded="false" aria-controls="adv-panel">高级检索</button><span class="sep">|</span>
     <span>多个词用空格隔开表示同时出现；繁体、简体均可输入</span>
   </div>
-  <div class="adv" id="adv">
+  <div class="disclosure" id="adv-panel" inert><div><div class="adv open" id="adv">
     <div id="advrows"></div>
     <div class="limits">
       <label>范围 <select name="b"><option value="">全部书</option>${bookOpts}</select></label>
@@ -386,7 +386,20 @@ function searchBox(bookId, advFirst) {
       <button type="button" class="ib" id="addrow">＋ 增加一行</button>
       <button type="button" class="btn sm" id="advgo">检索</button>
     </div>
-  </div>`;
+  </div></div></div>`;
+}
+function appendSearchRow(rows, row, removeButton, returnFocus) {
+  const slot = document.createElement('div');
+  slot.className = 'disclosure field-disclosure';
+  const clip = document.createElement('div');
+  clip.appendChild(row);
+  slot.appendChild(clip);
+  rows.appendChild(slot);
+  removeButton.onclick = () => {
+    returnFocus.focus({ preventScroll: true });
+    slot.inert = true;
+    Promise.allSettled(slot.getAnimations().map(animation => animation.finished)).then(() => slot.remove());
+  };
 }
 function bindSearchBox(bookId) {
   const f = document.getElementById('bigsearch');
@@ -398,16 +411,22 @@ function bindSearchBox(bookId) {
       : '<select class="op"><option value="and">并且</option><option value="or">或者</option><option value="not">不含</option></select>')
       + '<select class="fd"><option value="all">全文</option><option value="title">标题</option></select>'
       + '<input class="term" placeholder="检索词">' + (first ? '<span class="x"></span>' : '<button type="button" class="x" title="删除">×</button>');
-    const x = div.querySelector('button.x'); if (x) x.onclick = () => div.remove();
-    rows.appendChild(div);
+    if (first) rows.appendChild(div);
+    else appendSearchRow(rows, div, div.querySelector('button.x'), document.getElementById('addrow'));
   };
   const tg = document.getElementById('advtoggle');
   if (!tg) { [true, false, false].forEach(addRow); const rs = document.getElementById('advreset'); rs.onclick = () => { rows.innerHTML = ''; [true, false, false].forEach(addRow); adv.querySelectorAll('.limits input').forEach(i => i.value = ''); adv.querySelectorAll('.limits select').forEach(x => x.value = ''); }; rows.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('advgo').click(); }); }
-  else tg.onclick = () => { adv.classList.toggle('open'); if (!rows.children.length) { addRow(true); addRow(false); } };
+  else tg.onclick = () => {
+    const panel = document.getElementById('adv-panel');
+    const opening = panel.inert;
+    if (opening && !rows.children.length) { addRow(true); addRow(false); }
+    tg.setAttribute('aria-expanded', String(opening));
+    panel.inert = !opening;
+  };
   document.getElementById('addrow').onclick = () => addRow(false);
   document.getElementById('advgo').onclick = () => {
     const toks = [];
-    rows.querySelectorAll('.row').forEach((r, i) => {
+    rows.querySelectorAll('.row:not([inert] .row)').forEach((r, i) => {
       const term = r.querySelector('.term').value.replace(/\s+/g, ''); if (!term) return;
       const op = i ? r.querySelector('.op').value : 'and';
       const pre = r.querySelector('.fd').value === 'title' ? '标题:' : '';
@@ -421,6 +440,8 @@ function bindSearchBox(bookId) {
 }
 
 /* ---------- 首页：高级检索（左：文献数据库勾选树；右：检索框） ---------- */
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
 function viewHome() {
   const books = [...BOOKS.values()];
   const yrs = books.flatMap(b => [b.yFrom, b.yTo]), yMin = Math.min(...yrs), yMax = Math.max(...yrs);
@@ -432,12 +453,14 @@ function viewHome() {
     <aside class="dbpanel">
       <div class="ph">文献数据库</div>
       <div class="tree">
-        <div class="tn"><span class="tg">−</span><label><input type="checkbox" class="ck-all" checked> 书库全部</label></div>
+        <div class="tn"><button type="button" class="tg" aria-label="展开或收起书库" aria-controls="book-branches" aria-expanded="true">−</button><label><input type="checkbox" class="ck-all" checked> 书库全部</label></div>
+        <div id="book-branches" class="disclosure"><div>
         ${books.map(b => `
-        <div class="tn l1"><span class="tg" data-t="${b.id}">−</span><label><input type="checkbox" class="ck-book" data-b="${b.id}" checked> ${esc(b.title)}（${b.yFrom}～${b.yTo}）</label></div>
-        <div class="kids" id="kids-${b.id}">
+        <div class="tn l1"><button type="button" class="tg" aria-label="展开或收起各卷" aria-controls="kids-${b.id}" aria-expanded="true">−</button><label><input type="checkbox" class="ck-book" data-b="${b.id}" checked> ${esc(b.title)}（${b.yFrom}～${b.yTo}）</label></div>
+        <div class="kids disclosure" id="kids-${b.id}"><div>
           ${b.volumes.map(v => `<div class="tn l2"><label><input type="checkbox" class="ck-vol" data-b="${b.id}" data-v="${v.vol}" checked> 第${cn(v.vol)}卷（${esc(rangeLabel(v.date_from, v.date_to))}）</label></div>`).join('')}
-        </div>`).join('')}
+        </div></div>`).join('')}
+        </div></div>
       </div>
       <div class="tfoot"><label><input type="checkbox" class="ck-all2" checked> 全选</label></div>
     </aside>
@@ -475,21 +498,33 @@ function viewHome() {
       + '<input class="term" type="text">'
       + '<select class="mt"><option value="fuzzy">模糊</option><option value="exact">精确</option></select>'
       + (first ? '<button type="button" class="gobtn" id="advgo">检 索</button>' : '<span class="gobtn ph2"></span>');
-    div.querySelector('.pm').onclick = first ? () => addRow(false) : () => div.remove();
-    rows.appendChild(div);
+    if (first) {
+      rows.appendChild(div);
+      div.querySelector('.pm').onclick = () => addRow(false);
+      return;
+    }
+    appendSearchRow(rows, div, div.querySelector('.pm'), rows.querySelector('.pm'));
   };
   addRow(true);
-  rows.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+  rows.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) doSearch(); });
   const $q = sel => $app.querySelector(sel);
   // 勾选树
   const syncAll = () => { const all = [...$app.querySelectorAll('.ck-vol')].every(c => c.checked); $q('.ck-all').checked = $q('.ck-all2').checked = all; };
   $app.querySelectorAll('.ck-all,.ck-all2').forEach(c => c.onchange = () => { $app.querySelectorAll('.ck-book,.ck-vol,.ck-all,.ck-all2').forEach(x => x.checked = c.checked); });
   $app.querySelectorAll('.ck-book').forEach(c => c.onchange = () => { $app.querySelectorAll(`.ck-vol[data-b="${c.dataset.b}"]`).forEach(x => x.checked = c.checked); syncAll(); });
   $app.querySelectorAll('.ck-vol').forEach(c => c.onchange = () => { const bk = $q(`.ck-book[data-b="${c.dataset.b}"]`); bk.checked = [...$app.querySelectorAll(`.ck-vol[data-b="${c.dataset.b}"]`)].every(x => x.checked); syncAll(); });
-  $app.querySelectorAll('.tg[data-t]').forEach(t => t.onclick = () => { const k = document.getElementById('kids-' + t.dataset.t); const hide = k.style.display !== 'none'; k.style.display = hide ? 'none' : ''; t.textContent = hide ? '+' : '−'; });
+  $app.querySelectorAll('.tree .tg').forEach(button => {
+    button.onclick = () => {
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      const collapse = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!collapse));
+      button.textContent = collapse ? '+' : '−';
+      panel.inert = collapse;
+    };
+  });
   function doSearch() {
     const toks = []; let exact = false;
-    rows.querySelectorAll('.arow').forEach((r, i) => {
+    rows.querySelectorAll('.arow:not([inert] .arow)').forEach((r, i) => {
       const term = r.querySelector('.term').value.replace(/\s+/g, ''); if (!term) return;
       const op = i ? r.querySelector('.op').value : 'and';
       const pre = r.querySelector('.fd').value === 'title' ? '标题:' : '';
@@ -520,19 +555,33 @@ function coverFan(b, size) {
   const n = b.volumes.length, mid = (n - 1) / 2;
   const items = b.volumes.map((v, i) => {
     const src = coverSrc(b, v.vol), cap = `${volLabel(b, v.vol) || esc(b.title)}　${esc(rangeLabel(v.date_from, v.date_to))}　${fmt(v.doc_count)}份文件`;
-    return `<a class="fc" href="#/book/${b.id}/vol/${v.vol}" style="--o:${(i - mid).toFixed(1)};--z:${i}" data-cap="${cap}">`
+    return `<a class="fc" href="#/book/${b.id}/vol/${v.vol}" style="--o:${(i - mid).toFixed(1)};--z:${i}" data-cap="${cap}"><span class="fc-cover">`
       + (src ? `<img src="${src}" alt="${volLabel(b, v.vol)}封面" loading="lazy" onerror="this.remove()">` : '')
-      + `<span class="fc-n">${b.volumes.length > 1 ? cn(v.vol) : ''}</span></a>`;
+      + `<span class="fc-n">${b.volumes.length > 1 ? cn(v.vol) : ''}</span></span></a>`;
   }).join('');
   return `<div class="fan ${size || ''}" style="--n:${n}">${items}</div><div class="fan-cap">将鼠标移到封面上查看各卷，点击进入目录</div>`;
 }
 function bindFans(root) {
   root.querySelectorAll('.fanbox').forEach(box => {
     const cap = box.querySelector('.fan-cap'), def = cap.textContent;
-    for (const link of box.querySelectorAll('.fc')) {
-      link.onmouseenter = link.onfocus = () => { cap.textContent = link.dataset.cap; };
-      link.onmouseleave = link.onblur = () => { cap.textContent = def; };
+    function describe(link) {
+      const label = link?.dataset.cap || def;
+      if (cap.textContent === label) return;
+      cap.textContent = label;
+      cap.getAnimations().forEach(animation => animation.cancel());
+      if (!reducedMotion.matches) cap.animate(
+        [{ opacity: 0.4, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 145, easing: 'ease-out' }
+      );
     }
+    for (const link of box.querySelectorAll('.fc')) {
+      link.onmouseenter = link.onfocus = () => describe(link);
+      link.onmouseleave = e => {
+        if (!e.relatedTarget?.closest?.('.fc')) describe(box.querySelector('.fc:focus-visible'));
+      };
+    }
+    box.onmouseleave = () => describe(box.querySelector('.fc:focus-visible'));
+    box.onfocusout = e => { if (!box.contains(e.relatedTarget)) describe(box.querySelector('.fc:hover')); };
   });
 }
 
@@ -754,8 +803,27 @@ function viewVol(r) {
     </section>
   </div>`;
   const tb = $app.querySelector('.toc tbody'), mrow = document.getElementById('mrow');
+  const selection = document.createElement('span');
+  selection.className = 'year-selection';
+  selection.setAttribute('aria-hidden', 'true');
   function pickYear(y) {
-    $app.querySelectorAll('.yt').forEach(t => t.classList.toggle('on', t.dataset.y === y));
+    const from = selection.isConnected ? selection.getBoundingClientRect() : null;
+    for (const button of $app.querySelectorAll('.yt')) {
+      const selected = button.dataset.y === y;
+      button.classList.toggle('on', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected) button.prepend(selection);
+    }
+    selection.getAnimations().forEach(animation => animation.cancel());
+    if (from && !reducedMotion.matches) {
+      const to = selection.getBoundingClientRect();
+      if (to.width && (from.left !== to.left || from.top !== to.top || from.width !== to.width)) {
+        selection.animate([
+          { transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scaleX(${from.width / to.width})` },
+          { transform: 'none' }
+        ], { duration: 215, easing: 'cubic-bezier(.22,.8,.2,1)' });
+      }
+    }
     tb.querySelectorAll('tr[data-ym]').forEach(tr => { tr.style.display = !y || tr.dataset.ym.startsWith(y) ? '' : 'none'; });
     const mh = tb.querySelector('.missh'); if (mh) mh.style.display = [...tb.querySelectorAll('tr.miss')].some(t => t.style.display !== 'none') ? '' : 'none';
     const yms = [...new Set([...tb.querySelectorAll('tr.mh')].filter(t => t.style.display !== 'none').map(t => t.dataset.ym))].sort();
@@ -983,13 +1051,28 @@ function citeDialog(d, b) {
     <div class="lab">脚注格式</div><div class="cite">${esc(foot)}</div>
     <div class="lab">参考文献（GB/T 7714）</div><div class="cite">${esc(gbt)}</div>
     <div class="row"><button class="ib" data-c="0">复制脚注</button><button class="ib" data-c="1">复制参考文献</button><button class="btn sm" data-x>关闭</button></div></div>`;
+  let motion;
+  function dismiss() {
+    if (!motion || reducedMotion.matches) return el.close();
+    if (motion.playbackRate < 0) return;
+    motion.reverse();
+    motion.onfinish = () => el.close();
+    el.classList.add('closing');
+  }
+  el.oncancel = e => { e.preventDefault(); dismiss(); };
   el.onclick = e => {
-    if (e.target === el || e.target.dataset.x !== undefined) el.close();
+    if (e.target === el || e.target.dataset.x !== undefined) dismiss();
     else if (e.target.dataset.c) copy([foot, gbt][+e.target.dataset.c]);
   };
   el.addEventListener('close', () => el.remove(), { once: true });
   document.body.appendChild(el);
   el.showModal();
+  if (!reducedMotion.matches) {
+    motion = el.querySelector('.box').animate([
+      { opacity: 0, transform: 'translateY(8px) scale(.978)' },
+      { opacity: 1, transform: 'none' }
+    ], { duration: 180, easing: 'cubic-bezier(.22,.8,.2,1)', fill: 'both' });
+  }
 }
 
 /* ---------- 使用说明 ---------- */

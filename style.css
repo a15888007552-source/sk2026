@@ -180,10 +180,6 @@ body.is-home .topsearch{visibility:hidden}
 /* cite dialog + toast */
 .dlg{border:0;padding:0;background:transparent;color:var(--ink);overflow:visible}
 .dlg::backdrop{background:rgba(31,29,26,.35)}
-@media (prefers-reduced-motion:no-preference){
-  .dlg[open] .box{animation:citation-open 120ms ease-out}
-  @keyframes citation-open{from{opacity:0;transform:translateY(3px)}}
-}
 .dlg .box{width:min(640px,92vw);background:var(--paper);border-radius:10px;padding:22px 24px;box-shadow:0 10px 40px rgba(0,0,0,.2)}
 .dlg h3{margin:0 0 12px;font:600 15px var(--sans)}
 .dlg .cite{font:15px/1.9 var(--serif);padding:12px 14px;background:#fff;border:1px solid var(--rule);border-radius:6px;margin-bottom:10px;user-select:all}
@@ -323,10 +319,16 @@ body.is-doc .masthead,body.is-doc .sitefoot{display:none}
 .fan:hover,.fan.t{--a:5.4deg}
 .fan .fc{position:absolute;left:50%;bottom:var(--lift);width:var(--w);height:var(--h);margin-left:calc(var(--w) / -2);
   transform-origin:50% 270%;transform:rotate(calc(var(--o) * var(--a)));z-index:var(--z);
-  background:var(--btn);box-shadow:0 4px 14px rgba(60,20,15,.28),0 1px 2px rgba(0,0,0,.2);border-radius:2px;overflow:hidden;
-  transition:transform 160ms cubic-bezier(.2,.8,.2,1)}
+  transition:transform 260ms cubic-bezier(.22,.8,.2,1)}
+.fc-cover{position:absolute;inset:0;display:block;overflow:hidden;border-radius:2px;
+  background:var(--btn);box-shadow:0 4px 14px rgba(60,20,15,.28),0 1px 2px rgba(0,0,0,.2);
+  transition:transform 240ms cubic-bezier(.22,.8,.2,1)}
 .fan .fc img{display:block;width:100%;height:100%;object-fit:cover}
-.fan .fc:is(:hover,:focus-visible){transform:rotate(calc(var(--o) * var(--a))) translateY(-12px) scale(1.02);z-index:60;box-shadow:0 14px 30px rgba(60,20,15,.38)}
+.fan .fc:is(:hover,:focus-visible){z-index:60}
+.fan .fc:is(:hover,:focus-visible) .fc-cover{transform:translateY(-21px) scale(1.035)}
+.fan .fc:is(:hover,:focus-visible) + .fc .fc-cover{transform:translate(3px,-4px) rotate(1deg)}
+.fan .fc:has(+ .fc:is(:hover,:focus-visible)) .fc-cover{transform:translate(-3px,-4px) rotate(-1deg)}
+.fan .fc:active .fc-cover{transform:translateY(-15px) scale(1.012);transition-duration:65ms}
 .fan .fc-n{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;font:700 28px/1 var(--serif)}
 .fan .fc img+.fc-n{display:none}
 .fan-cap{margin-top:-8px;font-size:14px;color:var(--mute);min-height:1.6em;transition:color .2s}
@@ -456,9 +458,32 @@ body{background:var(--bg)}
 button:enabled:active,.bk-vols a:active,.pager a:active{transform:translateY(1px)}
 :where(a,button,input,select):focus-visible{outline:2px solid currentColor;outline-offset:2px}
 .navbar .topsearch input:focus-visible,.bigsearch input:focus-visible{outline:2px solid var(--ink)}
+/* 折叠容器的高度由内容决定，连点时从当前展开程度反向过渡。 */
+.disclosure{display:grid;grid-template-rows:1fr;opacity:1;
+  transition:grid-template-rows 210ms cubic-bezier(.22,.8,.2,1),opacity 150ms ease}
+.disclosure>div{min-height:0;overflow:hidden}
+.disclosure[inert]{grid-template-rows:0fr;opacity:0}
+@starting-style{.field-disclosure{grid-template-rows:0fr;opacity:0}}
+.tree .tg{padding:0;flex:none}
+.advtoggle{padding:0;background:transparent}
+.tree input[type=checkbox]{transition:transform 140ms ease-out}
+.tree input[type=checkbox]:active{transform:scale(.86)}
+.tree input[type=checkbox]{accent-color:var(--btn)}
+.tree label{transition:color 130ms ease}
+.tree label:has(input:not(:checked)){color:var(--mute)}
+:where(.ib,.pm,.tg,.yt,.mt2,.theme-seal){transition:transform 150ms ease-out,background-color 140ms,color 140ms,border-color 140ms}
+button:enabled:active{transform:translateY(1px) scale(.975);transition-duration:65ms}
+.yrow .yt{position:relative;isolation:isolate}
+.yrow .yt.on{z-index:1;background:transparent;border-color:transparent}
+:root[data-theme="dark"] .yrow .yt.on{background:transparent;border-color:transparent}
+.year-selection{position:absolute;inset:-1px;z-index:-1;background:var(--btn);transform-origin:left center;pointer-events:none}
+.dlg::backdrop{transition:background-color 155ms ease}
+.dlg.closing::backdrop{background-color:transparent}
+@starting-style{.dlg[open]::backdrop{background-color:transparent}}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
   button:enabled:active,.bk-vols a:active,.pager a:active{transform:none}
   .fan:hover,.fan.sm:hover{--a:4deg}
+  .fan .fc .fc-cover{transform:none!important}
   .fan .fc:is(:hover,:focus-visible){transform:rotate(calc(var(--o) * var(--a)))}
 }
