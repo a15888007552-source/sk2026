@@ -308,12 +308,32 @@ function searchHash(o) {
   for (const [k, v] of Object.entries(o)) if (v !== '' && v != null) P.set(k, v);
   return '#/search?' + P.toString();
 }
+// 每个阅读历史项保留来源，连续读多份文件后仍可回到原结果页。
+let readerOrigin = null;
+$app.addEventListener('click', e => {
+  const link = e.target.closest('.results .hit a');
+  if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  readerOrigin = { hash: location.hash, top: window.scrollY, link: link.hash };
+  history.replaceState({ ...history.state, resultOrigin: readerOrigin }, '');
+});
+
 let routeRevision = 0;
 window.addEventListener('hashchange', route);
 function route() {
   routeRevision++;
   document.querySelector('dialog.dlg[open]')?.close();
   const r = parseHash();
+  if (r.name === 'doc') {
+    readerOrigin = history.state?.readerOrigin || readerOrigin;
+    if (readerOrigin && !history.state?.readerOrigin) {
+      history.replaceState({ ...history.state, readerOrigin }, '');
+    }
+  } else {
+    if (readerOrigin?.hash === location.hash && !history.state?.resultOrigin) {
+      history.replaceState({ ...history.state, resultOrigin: readerOrigin }, '');
+    }
+    readerOrigin = null;
+  }
   document.body.className = 'is-' + r.name;
   document.querySelectorAll('.navbar a').forEach(a => a.classList.toggle('on',
     (a.dataset.nav === 'home' && r.name === 'home') || (a.dataset.nav === 'adv' && r.name === 'search') ||
@@ -603,6 +623,13 @@ async function viewSearch(r) {
       ${pager(cur, pages, n => link({ p: n }))}
     </section>
   </div>`;
+  // 全文可能稍后才载入，结果渲染后才有足够的页面高度恢复位置。
+  const origin = history.state?.resultOrigin;
+  if (origin?.hash === location.hash) {
+    const entry = [...$app.querySelectorAll('.hit a')].find(link => link.hash === origin.link);
+    entry?.focus({ preventScroll: true });
+    window.scrollTo(0, origin.top);
+  }
 }
 function cmpTime(a, c) {
   return (a.date_iso || '9999').localeCompare(c.date_iso || '9999') || a.book.localeCompare(c.book) || a.vol - c.vol || a.i - c.i;
@@ -775,11 +802,11 @@ function viewDoc(r) {
   const qs = q ? '?q=' + encodeURIComponent(q) : '';
   const printedPages = documentPrintedPages(d, b);
   const pages = printedPages ? '第' + printedPages.replaceAll('-', '—') + '页' : 'PDF第' + d.pdf_start + '页';
-  const back = q ? searchHash({ q }) : '#/book/' + b.id + '/vol/' + d.vol;
+  const back = readerOrigin?.hash || (q ? searchHash({ q }) : '#/book/' + b.id + '/vol/' + d.vol);
   $app.innerHTML = `
   <div class="reader">
     <div class="rd-head">
-      <div class="crumb"><a href="${back}">← ${q ? '返回检索结果' : '返回目录'}</a>　<a href="#/book/${b.id}">${esc(b.title)}</a> / <a href="#/book/${b.id}/vol/${d.vol}">${volLabel(b, d.vol) || '目录'}</a>${parent ? ` / 附于 <a href="#/doc/${parent.uid}${qs}">${esc(parent.main || parent.title)}</a>` : ''}</div>
+      <div class="crumb"><a href="${esc(back)}">← ${readerOrigin || q ? '返回检索结果' : '返回目录'}</a>　<a href="#/book/${b.id}">${esc(b.title)}</a> / <a href="#/book/${b.id}/vol/${d.vol}">${volLabel(b, d.vol) || '目录'}</a>${parent ? ` / 附于 <a href="#/doc/${parent.uid}${qs}">${esc(parent.main || parent.title)}</a>` : ''}</div>
       <div>
         <h1>${esc(d.main || d.title)}${d.sub ? `<span class="s">——${esc(d.sub)}</span>` : ''}</h1>
         <div class="meta"><span>${esc(dateLabel(d))}${d.date_inherited ? '（随主件）' : ''}</span><span>${esc(volLabel(b, d.vol))}${esc(pages)}</span>${d.kind && d.kind !== '其他' ? `<span>${esc(d.kind)}</span>` : ''}</div>
@@ -902,18 +929,23 @@ function gotoHit(i) {
 }
 function setScan(pdf) {
   const { b, d } = rd, v = b.vol[d.vol];
+  const previousPage = rd.page;
   pdf = Math.max(1, Math.min(v.pdf_pages, pdf)); rd.page = pdf;
   const src = imgSrc(b, d.vol, pdf);
   const img = document.getElementById('scanimg');
   if (img.dataset.pageSrc !== src) {
     img.dataset.pageSrc = src;
+    const direction = pdf < previousPage ? -1 : 1;
+    img.onload = () => {
+      if (!img.isConnected || img.dataset.pageSrc !== src) return;
+      const adjacent = d.pdf_sequence ? d.pdf_sequence[d.pdf_sequence.indexOf(pdf) + direction] : pdf + direction;
+      if (adjacent >= d.pdf_start && adjacent <= d.pdf_end) {
+        const next = new Image();
+        next.fetchPriority = 'low';
+        next.src = imgSrc(b, d.vol, adjacent);
+      }
+    };
     loadScanImage(img, src);
-    const following = d.pdf_sequence ? d.pdf_sequence[d.pdf_sequence.indexOf(pdf) + 1] : pdf + 1;
-    if (following && following <= v.pdf_pages) {
-      const next = new Image();
-      next.fetchPriority = 'low';
-      next.src = imgSrc(b, d.vol, following);
-    }
   }
   const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
   document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
