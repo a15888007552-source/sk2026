@@ -312,17 +312,23 @@ async function matchAll(q, clauses, revision) {
 
 /* ---------- 路由 ---------- */
 function parseHash() {
-  const h = decodeURIComponent(location.hash.slice(1) || '/');
-  const [path, qs] = h.split('?');
-  const P = new URLSearchParams(qs || '');
+  const hash = location.hash.slice(1) || '/';
+  const split = hash.indexOf('?');
+  const path = split < 0 ? hash : hash.slice(0, split);
+  const P = new URLSearchParams(split < 0 ? '' : hash.slice(split + 1));
   const seg = path.split('/').filter(Boolean);
+  if (seg[0] === 'advanced') return { name: 'home', advanced: true, P };
   if (!seg.length) return { name: 'home', P };
   if (seg[0] === 'search') return { name: 'search', P };
   if (seg[0] === 'help') return { name: 'help', P };
   if (seg[0] === 'nav') return { name: 'nav', P };
   if (seg[0] === 'book' && seg[2] === 'vol') return { name: 'vol', book: seg[1], vol: +seg[3], P };
   if (seg[0] === 'book') return { name: 'book', book: seg[1], P };
-  if (seg[0] === 'doc') return { name: 'doc', uid: seg[1], P };
+  if (seg[0] === 'doc') {
+    let uid = seg[1];
+    try { uid = decodeURIComponent(uid); } catch { /* 不完整的转义交由阅读页显示未找到。 */ }
+    return { name: 'doc', uid, P };
+  }
   return { name: 'home', P };
 }
 function go(hash) { location.hash = hash; }
@@ -333,17 +339,28 @@ function searchHash(o) {
 }
 // 每个阅读历史项保留来源，连续读多份文件后仍可回到原结果页。
 let readerOrigin = null;
+let pendingFacet = null;
 $app.addEventListener('click', e => {
-  const link = e.target.closest('.results .hit a');
-  if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  readerOrigin = { hash: location.hash, top: window.scrollY, link: link.hash };
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const facet = e.target.closest('.fi[data-filter]');
+  if (facet) {
+    pendingFacet = { hash: facet.hash, key: facet.dataset.filter, top: facet.closest('.facets').scrollTop };
+    return;
+  }
+  const link = e.target.closest('.results .hit a, .toc td.t a');
+  if (!link) return;
+  readerOrigin = { hash: location.hash, top: window.scrollY, link: link.hash, kind: link.closest('.toc') ? 'volume' : 'search' };
   history.replaceState({ ...history.state, resultOrigin: readerOrigin }, '');
 });
 
+const navMarker = document.createElement('span');
+navMarker.className = 'nav-marker';
+navMarker.setAttribute('aria-hidden', 'true');
 let routeRevision = 0;
 window.addEventListener('hashchange', route);
-function route() {
+function route(event) {
   routeRevision++;
+  if (pendingFacet?.hash !== location.hash) pendingFacet = null;
   document.querySelector('dialog.dlg[open]')?.close();
   const r = parseHash();
   if (r.name === 'doc') {
@@ -358,13 +375,29 @@ function route() {
     readerOrigin = null;
   }
   document.body.className = 'is-' + r.name;
-  document.querySelectorAll('.navbar a').forEach(a => a.classList.toggle('on',
-    (a.dataset.nav === 'home' && r.name === 'home') || (a.dataset.nav === 'adv' && r.name === 'search') ||
-    (a.dataset.nav === 'nav' && ['nav', 'book', 'vol'].includes(r.name)) || a.dataset.nav === r.name));
+  const nav = r.advanced || r.name === 'search' ? 'adv'
+    : ['nav', 'book', 'vol', 'doc'].includes(r.name) ? 'nav' : r.name;
+  for (const link of document.querySelectorAll('.navbar [data-nav]')) {
+    const current = link.dataset.nav === nav;
+    link.classList.toggle('on', current);
+    if (current) {
+      link.setAttribute('aria-current', 'page');
+      moveSelection(navMarker, link);
+    } else link.removeAttribute('aria-current');
+  }
   const ts = document.querySelector('#topsearch input'); if (ts && r.name !== 'search') ts.value = '';
   if (r.name !== 'doc') window.scrollTo(0, 0);
+  if (event?.type === 'hashchange' && r.name === 'home' && $app.querySelector('.advpage')) {
+    if (r.advanced) $app.querySelector('.term').focus({ preventScroll: true });
+    return;
+  }
   ({ home: viewHome, nav: viewNav, search: viewSearch, book: viewBook, vol: viewVol, doc: viewDoc, help: viewHelp })[r.name](r);
 }
+document.querySelector('[data-nav="adv"]').addEventListener('click', e => {
+  if (!e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey && location.hash === '#/advanced') {
+    $app.querySelector('.term')?.focus();
+  }
+});
 document.getElementById('topsearch').addEventListener('submit', e => {
   e.preventDefault(); const q = e.target.q.value.trim(); go(searchHash({ q }));
 });
@@ -411,6 +444,13 @@ function searchBox(bookId, advFirst) {
     </div>
   </div></div></div>`;
 }
+function submitTermOnEnter(rows, submit) {
+  rows.addEventListener('keydown', e => {
+    if (e.key !== 'Enter' || e.isComposing || e.keyCode === 229 || !e.target.matches('.term')) return;
+    e.preventDefault();
+    submit();
+  });
+}
 function appendSearchRow(rows, row, removeButton, returnFocus) {
   const slot = document.createElement('div');
   slot.className = 'disclosure field-disclosure';
@@ -428,7 +468,7 @@ function bindSearchBox(bookId) {
   const f = document.getElementById('bigsearch');
   f.addEventListener('submit', e => { e.preventDefault(); go(searchHash({ q: f.q.value.trim(), b: bookId || '' })); });
   const adv = document.getElementById('adv'), rows = document.getElementById('advrows');
-  const addRow = first => {
+  const addRow = (first, focus = false) => {
     const div = document.createElement('div'); div.className = 'row';
     div.innerHTML = (first ? '<select class="op" disabled><option>　　</option></select>'
       : '<select class="op"><option value="and">并且</option><option value="or">或者</option><option value="not">不含</option></select>')
@@ -436,9 +476,10 @@ function bindSearchBox(bookId) {
       + '<input class="term" placeholder="检索词">' + (first ? '<span class="x"></span>' : '<button type="button" class="x" title="删除">×</button>');
     if (first) rows.appendChild(div);
     else appendSearchRow(rows, div, div.querySelector('button.x'), document.getElementById('addrow'));
+    if (focus) div.querySelector('.term').focus({ preventScroll: true });
   };
   const tg = document.getElementById('advtoggle');
-  if (!tg) { [true, false, false].forEach(addRow); const rs = document.getElementById('advreset'); rs.onclick = () => { rows.innerHTML = ''; [true, false, false].forEach(addRow); adv.querySelectorAll('.limits input').forEach(i => i.value = ''); adv.querySelectorAll('.limits select').forEach(x => x.value = ''); }; rows.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('advgo').click(); }); }
+  if (!tg) { [true, false, false].forEach(first => addRow(first)); const rs = document.getElementById('advreset'); rs.onclick = () => { rows.innerHTML = ''; [true, false, false].forEach(first => addRow(first)); adv.querySelectorAll('.limits input').forEach(i => i.value = ''); adv.querySelectorAll('.limits select').forEach(x => x.value = ''); }; }
   else tg.onclick = () => {
     const panel = document.getElementById('adv-panel');
     const opening = panel.inert;
@@ -446,7 +487,8 @@ function bindSearchBox(bookId) {
     tg.setAttribute('aria-expanded', String(opening));
     panel.inert = !opening;
   };
-  document.getElementById('addrow').onclick = () => addRow(false);
+  document.getElementById('addrow').onclick = () => addRow(false, true);
+  submitTermOnEnter(rows, () => document.getElementById('advgo').click());
   document.getElementById('advgo').onclick = () => {
     const toks = [];
     rows.querySelectorAll('.row:not([inert] .row)').forEach((r, i) => {
@@ -465,7 +507,22 @@ function bindSearchBox(bookId) {
 /* ---------- 首页：高级检索（左：文献数据库勾选树；右：检索框） ---------- */
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
-function viewHome() {
+function moveSelection(marker, target) {
+  if (marker.parentElement === target) return;
+  const from = marker.isConnected ? marker.getBoundingClientRect() : null;
+  marker.getAnimations().forEach(animation => animation.cancel());
+  target.prepend(marker);
+  if (!from || reducedMotion.matches) return;
+  const to = marker.getBoundingClientRect();
+  if (!to.width) return;
+  const scale = Number(getComputedStyle(document.body).zoom) || 1;
+  marker.animate([
+    { transform: `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px) scaleX(${from.width / to.width})` },
+    { transform: 'none' }
+  ], { duration: 195, easing: 'cubic-bezier(.22,.8,.2,1)' });
+}
+
+function viewHome(r) {
   const books = [...BOOKS.values()];
   const yrs = books.flatMap(b => [b.yFrom, b.yTo]), yMin = Math.min(...yrs), yMax = Math.max(...yrs);
   const yOpts = sel => Array.from({ length: yMax - yMin + 1 }, (_, i) => yMin + i).map(y => `<option${y === sel ? ' selected' : ''}>${y}年</option>`).join('');
@@ -513,9 +570,9 @@ function viewHome() {
     </section>
   </div>`;
   const rows = document.getElementById('advrows');
-  const addRow = first => {
+  const addRow = (first, focus = false) => {
     const div = document.createElement('div'); div.className = 'arow';
-    div.innerHTML = `<button type="button" class="pm">${first ? '+' : '−'}</button>`
+    div.innerHTML = `<button type="button" class="pm" aria-label="${first ? '增加检索条件' : '删除此条件'}">${first ? '+' : '−'}</button>`
       + (first ? '<span class="opph"></span>' : '<select class="op"><option value="and">与</option><option value="or">或</option><option value="not">非</option></select>')
       + '<select class="fd"><option value="all">全字段</option><option value="title">标题</option></select>'
       + '<input class="term" type="text">'
@@ -523,19 +580,33 @@ function viewHome() {
       + (first ? '<button type="button" class="gobtn" id="advgo">检 索</button>' : '<span class="gobtn ph2"></span>');
     if (first) {
       rows.appendChild(div);
-      div.querySelector('.pm').onclick = () => addRow(false);
+      div.querySelector('.pm').onclick = () => addRow(false, true);
       return;
     }
     appendSearchRow(rows, div, div.querySelector('.pm'), rows.querySelector('.pm'));
+    if (focus) div.querySelector('.term').focus({ preventScroll: true });
   };
   addRow(true);
-  rows.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) doSearch(); });
+  submitTermOnEnter(rows, doSearch);
   const $q = sel => $app.querySelector(sel);
-  // 勾选树
-  const syncAll = () => { const all = [...$app.querySelectorAll('.ck-vol')].every(c => c.checked); $q('.ck-all').checked = $q('.ck-all2').checked = all; };
-  $app.querySelectorAll('.ck-all,.ck-all2').forEach(c => c.onchange = () => { $app.querySelectorAll('.ck-book,.ck-vol,.ck-all,.ck-all2').forEach(x => x.checked = c.checked); });
-  $app.querySelectorAll('.ck-book').forEach(c => c.onchange = () => { $app.querySelectorAll(`.ck-vol[data-b="${c.dataset.b}"]`).forEach(x => x.checked = c.checked); syncAll(); });
-  $app.querySelectorAll('.ck-vol').forEach(c => c.onchange = () => { const bk = $q(`.ck-book[data-b="${c.dataset.b}"]`); bk.checked = [...$app.querySelectorAll(`.ck-vol[data-b="${c.dataset.b}"]`)].every(x => x.checked); syncAll(); });
+  const volumes = [...$app.querySelectorAll('.ck-vol')];
+  const allToggles = [...$app.querySelectorAll('.ck-all,.ck-all2')];
+  const booksToggles = [...$app.querySelectorAll('.ck-book')];
+  function syncScope(toggle, children) {
+    const count = children.filter(c => c.checked).length;
+    toggle.checked = count > 0 && count === children.length;
+    toggle.indeterminate = count > 0 && count < children.length;
+  }
+  $q('.dbpanel').addEventListener('change', e => {
+    const input = e.target;
+    if (allToggles.includes(input)) volumes.forEach(c => { c.checked = input.checked; });
+    for (const book of booksToggles) {
+      const children = volumes.filter(c => c.dataset.b === book.dataset.b);
+      if (input === book) children.forEach(c => { c.checked = book.checked; });
+      syncScope(book, children);
+    }
+    allToggles.forEach(c => syncScope(c, volumes));
+  });
   $app.querySelectorAll('.tree .tg').forEach(button => {
     button.onclick = () => {
       const panel = document.getElementById(button.getAttribute('aria-controls'));
@@ -569,6 +640,7 @@ function viewHome() {
     go(searchHash({ q, b, v, y, k: $q('[name=k]').value, m: exact ? 'exact' : '' }));
   }
   document.getElementById('advgo').onclick = doSearch;
+  if (r?.advanced) rows.querySelector('.term').focus({ preventScroll: true });
   bindFans($app);
 }
 
@@ -695,13 +767,19 @@ async function viewSearch(r) {
       ${pager(cur, pages, n => link({ p: n }))}
     </section>
   </div>`;
-  // 全文可能稍后才载入，结果渲染后才有足够的页面高度恢复位置。
+  if (pendingFacet?.hash === location.hash) {
+    const same = [...$app.querySelectorAll('.fi')].find(el => el.dataset.filter === pendingFacet.key);
+    same?.focus({ preventScroll: true });
+    $app.querySelector('.facets').scrollTop = pendingFacet.top;
+    pendingFacet = null;
+  } else restoreListPosition('.hit a');
+}
+function restoreListPosition(selector) {
   const origin = history.state?.resultOrigin;
-  if (origin?.hash === location.hash) {
-    const entry = [...$app.querySelectorAll('.hit a')].find(link => link.hash === origin.link);
-    entry?.focus({ preventScroll: true });
-    window.scrollTo(0, origin.top);
-  }
+  if (origin?.hash !== location.hash) return;
+  const entry = [...$app.querySelectorAll(selector)].find(link => link.hash === origin.link);
+  entry?.focus({ preventScroll: true });
+  window.scrollTo(0, origin.top);
 }
 function cmpTime(a, c) {
   return (a.date_iso || '9999').localeCompare(c.date_iso || '9999') || a.book.localeCompare(c.book) || a.vol - c.vol || a.i - c.i;
@@ -710,7 +788,7 @@ function facet(title, items, on, href) {
   items = items.filter(it => it[2] > 0 || String(it[0]) === String(on));
   if (!items.length) return '';
   return `<div class="facet"><h3>${title}${on != null && on !== '' && on !== 0 ? `<a href="${href(on)}">清除</a>` : ''}</h3>${items.map(([id, label, n]) =>
-    `<a class="fi${String(id) === String(on) ? ' on' : ''}" href="${href(id)}"><span>${esc(label)}</span><span class="c num">${fmt(n)}</span></a>`).join('')}</div>`;
+    `<a data-filter="${esc(title + '/' + id)}" class="fi${String(id) === String(on) ? ' on' : ''}" href="${href(id)}"><span>${esc(label)}</span><span class="c num">${fmt(n)}</span></a>`).join('')}</div>`;
 }
 function pager(cur, pages, href) {
   if (pages <= 1) return '';
@@ -830,23 +908,11 @@ function viewVol(r) {
   selection.className = 'year-selection';
   selection.setAttribute('aria-hidden', 'true');
   function pickYear(y) {
-    const from = selection.isConnected ? selection.getBoundingClientRect() : null;
     for (const button of $app.querySelectorAll('.yt')) {
       const selected = button.dataset.y === y;
       button.classList.toggle('on', selected);
       button.setAttribute('aria-pressed', String(selected));
-      if (selected) button.prepend(selection);
-    }
-    selection.getAnimations().forEach(animation => animation.cancel());
-    if (from && !reducedMotion.matches) {
-      const to = selection.getBoundingClientRect();
-      if (to.width && (from.left !== to.left || from.top !== to.top || from.width !== to.width)) {
-        const scale = Number(getComputedStyle(document.body).zoom) || 1;
-        selection.animate([
-          { transform: `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px) scaleX(${from.width / to.width})` },
-          { transform: 'none' }
-        ], { duration: 215, easing: 'cubic-bezier(.22,.8,.2,1)' });
-      }
+      if (selected) moveSelection(selection, button);
     }
     tb.querySelectorAll('tr[data-ym]').forEach(tr => { tr.style.display = !y || tr.dataset.ym.startsWith(y) ? '' : 'none'; });
     const mh = tb.querySelector('.missh'); if (mh) mh.style.display = [...tb.querySelectorAll('tr.miss')].some(t => t.style.display !== 'none') ? '' : 'none';
@@ -857,6 +923,15 @@ function viewVol(r) {
       const gap = 4 * (Number(getComputedStyle(document.body).zoom) || 1);
       const top = row.getBoundingClientRect().top + scrollY - bar.getBoundingClientRect().height
         - document.querySelector('.navbar').getBoundingClientRect().height - gap;
+      if (!reducedMotion.matches) {
+        const heading = row.cells[0];
+        heading.getAnimations().forEach(animation => animation.cancel());
+        heading.animate([
+          { backgroundColor: 'var(--accent-soft)', offset: 0 },
+          { backgroundColor: 'var(--accent-soft)', offset: 0.6 },
+          { backgroundColor: 'transparent' }
+        ], { duration: 900, easing: 'ease-out' });
+      }
       scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     });
     sessionStorage['volY:' + b.id + ':' + r.vol] = y;
@@ -864,6 +939,7 @@ function viewVol(r) {
   $app.querySelectorAll('.yt').forEach(t => t.onclick = () => { pickYear(t.dataset.y); scrollTo({ top: 0 }); });
   const saved = sessionStorage['volY:' + b.id + ':' + r.vol];
   pickYear(saved !== undefined && (saved === '' ? years.length > 1 : years.includes(saved)) ? saved : (years[0] || ''));
+  restoreListPosition('.toc td.t a');
 }
 
 /* ---------- 阅读页 ---------- */
@@ -900,7 +976,7 @@ function viewDoc(r) {
   $app.innerHTML = `
   <div class="reader">
     <div class="rd-head">
-      <div class="crumb"><a href="${esc(back)}">← ${readerOrigin || q ? '返回检索结果' : '返回目录'}</a>　<a href="#/book/${b.id}">${esc(b.title)}</a> / <a href="#/book/${b.id}/vol/${d.vol}">${volLabel(b, d.vol) || '目录'}</a>${parent ? ` / 附于 <a href="#/doc/${parent.uid}${qs}">${esc(parent.main || parent.title)}</a>` : ''}</div>
+      <div class="crumb"><a href="${esc(back)}">← ${(readerOrigin && readerOrigin.kind !== 'volume') || q ? '返回检索结果' : '返回目录'}</a>　<a href="#/book/${b.id}">${esc(b.title)}</a> / <a href="#/book/${b.id}/vol/${d.vol}">${volLabel(b, d.vol) || '目录'}</a>${parent ? ` / 附于 <a href="#/doc/${parent.uid}${qs}">${esc(parent.main || parent.title)}</a>` : ''}</div>
       <div>
         <h1>${esc(d.main || d.title)}${d.sub ? `<span class="s">——${esc(d.sub)}</span>` : ''}</h1>
         <div class="meta"><span>${esc(dateLabel(d))}${d.date_inherited ? '（随主件）' : ''}</span><span>${esc(volLabel(b, d.vol))}${esc(pages)}</span>${d.kind && d.kind !== '其他' ? `<span>${esc(d.kind)}</span>` : ''}</div>
@@ -960,6 +1036,24 @@ function viewDoc(r) {
       { transform: `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px) scale(${from.width / to.width})` },
       { transform: 'none' }
     ], { duration: 180, easing: 'cubic-bezier(.22,.8,.2,1)' });
+  };
+  const scan = $('scanwrap');
+  let drag = null;
+  scan.onpointerdown = e => {
+    if (e.pointerType !== 'mouse' || e.button !== 0 || e.target !== $('scanimg') || !scan.classList.contains('zoom')) return;
+    e.preventDefault();
+    scan.setPointerCapture(e.pointerId);
+    drag = { x: e.clientX, y: e.clientY, left: scan.scrollLeft, top: scan.scrollTop,
+      scale: Number(getComputedStyle(document.body).zoom) || 1 };
+    scan.classList.add('dragging');
+  };
+  scan.onpointermove = e => {
+    if (!drag || !scan.hasPointerCapture(e.pointerId)) return;
+    scan.scrollTo(drag.left + (drag.x - e.clientX) / drag.scale, drag.top + (drag.y - e.clientY) / drag.scale);
+  };
+  scan.onlostpointercapture = () => {
+    drag = null;
+    scan.classList.remove('dragging');
   };
   $('openimg').onclick = () => window.open(imgSrc(b, d.vol, rd.page), '_blank');
   $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);

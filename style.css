@@ -497,6 +497,16 @@ button:enabled:active{transform:translateY(1px) scale(.975);transition-duration:
 .copy-action span,.copy-action::after{transition:opacity 110ms ease-out,transform 140ms ease-out}
 .copy-action.copied span{opacity:0;transform:translateY(-3px)}
 .copy-action.copied::after{opacity:1;transform:none}
+.navbar [data-nav]{position:relative}
+.nav-marker{position:absolute;inset:auto 8px 0;height:2px;background:currentColor;opacity:.8;transform-origin:left;pointer-events:none}
+.tree label:has(input:indeterminate){color:var(--ink)}
+.scanwrap.zoom img{cursor:grab}
+.scanwrap.zoom.dragging,.scanwrap.zoom.dragging img{cursor:grabbing;user-select:none}
+.fi,.chip,.pager a{transition:background-color 130ms,color 130ms}
+@media (prefers-reduced-motion:no-preference){
+  .results .count{display:inline-block;animation:result-count-in 150ms ease-out}
+  @keyframes result-count-in{from{opacity:.65;transform:translateY(2px)}}
+}
 @media (prefers-reduced-motion: reduce){
   *,*::before,*::after{transition:none!important;animation:none!important}
   button:enabled:active,.bk-vols a:active,.pager a:active{transform:none}
