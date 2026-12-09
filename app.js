@@ -109,10 +109,33 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('on');
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1600);
 }
-function copy(text) {
-  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
-    () => toast('已复制'),
-    () => { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); toast('已复制'); });
+async function copy(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.style.cssText = 'position:fixed;left:0;top:0;opacity:0';
+    (button.closest('dialog') || document.body).appendChild(field);
+    try {
+      field.select();
+      if (!document.execCommand('copy')) throw new Error();
+    } catch {
+      toast('复制失败，请手动选择文字复制');
+      return;
+    } finally {
+      field.remove();
+      button.focus({ preventScroll: true });
+    }
+  }
+  if (!button.isConnected) return;
+  button.classList.add('copied');
+  button.setAttribute('aria-label', '已复制');
+  clearTimeout(button.copyTimer);
+  button.copyTimer = setTimeout(() => {
+    button.classList.remove('copied');
+    button.removeAttribute('aria-label');
+  }, 1400);
 }
 const yearOf = d => (d.date_iso ? +d.date_iso.slice(0, 4) : null);
 function dateLabel(d) {
@@ -818,8 +841,9 @@ function viewVol(r) {
     if (from && !reducedMotion.matches) {
       const to = selection.getBoundingClientRect();
       if (to.width && (from.left !== to.left || from.top !== to.top || from.width !== to.width)) {
+        const scale = Number(getComputedStyle(document.body).zoom) || 1;
         selection.animate([
-          { transform: `translate(${from.left - to.left}px,${from.top - to.top}px) scaleX(${from.width / to.width})` },
+          { transform: `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px) scaleX(${from.width / to.width})` },
           { transform: 'none' }
         ], { duration: 215, easing: 'cubic-bezier(.22,.8,.2,1)' });
       }
@@ -830,7 +854,9 @@ function viewVol(r) {
     mrow.innerHTML = yms.map(k => `<button class="mt2" data-k="${k}">${!y ? k.slice(2, 4) + '年' : ''}${k.slice(5) !== '00' ? +k.slice(5) + '月' : '未详'}<small>${cnt(k)}</small></button>`).join('');
     mrow.querySelectorAll('.mt2').forEach(btn => btn.onclick = () => {
       const row = document.getElementById('ym-' + btn.dataset.k), bar = document.getElementById('ybar');
-      const top = row.getBoundingClientRect().top + scrollY - bar.offsetHeight - document.querySelector('.navbar').offsetHeight - 4;
+      const gap = 4 * (Number(getComputedStyle(document.body).zoom) || 1);
+      const top = row.getBoundingClientRect().top + scrollY - bar.getBoundingClientRect().height
+        - document.querySelector('.navbar').getBoundingClientRect().height - gap;
       scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     });
     sessionStorage['volY:' + b.id + ':' + r.vol] = y;
@@ -882,7 +908,7 @@ function viewDoc(r) {
       <div class="rd-tools">
         <span class="hitnav" hidden><button class="ib" id="hprev" title="上一处">‹</button><span id="hpos" class="num"></span><button class="ib" id="hnext" title="下一处">›</button></span>
         <button class="ib" id="cite">引用</button>
-        <button class="ib" id="copytext">复制全文</button>
+        <button class="ib copy-action" id="copytext"><span>复制全文</span></button>
         <button class="ib" id="dprev" ${prev ? '' : 'disabled'} title="${prev ? esc(prev.title) : ''}">上一份</button>
         <button class="ib" id="dnext" ${next ? '' : 'disabled'} title="${next ? esc(next.title) : ''}">下一份</button>
       </div>
@@ -923,7 +949,7 @@ function viewDoc(r) {
   $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);
   $('dnext').onclick = () => next && go('#/doc/' + next.uid + qs);
   $('cite').onclick = () => citeDialog(d, b);
-  $('copytext').onclick = () => rd.T && copy(d.title + '\n\n' + rd.T.t.replace(/[\ue000-\ue004]/g, '') + '\n\n' + citeStrings(d, b)[1]);
+  $('copytext').onclick = e => rd.T && copy(d.title + '\n\n' + rd.T.t.replace(/[\ue000-\ue004]/g, '') + '\n\n' + citeStrings(d, b)[1], e.currentTarget);
   function loadText() {
     const text = TEXT.get(d.uid);
     if (!text) return;
@@ -1050,7 +1076,7 @@ function citeDialog(d, b) {
   el.innerHTML = `<div class="box"><h3 id="citation-title">引用本文件</h3>
     <div class="lab">脚注格式</div><div class="cite">${esc(foot)}</div>
     <div class="lab">参考文献（GB/T 7714）</div><div class="cite">${esc(gbt)}</div>
-    <div class="row"><button class="ib" data-c="0">复制脚注</button><button class="ib" data-c="1">复制参考文献</button><button class="btn sm" data-x>关闭</button></div></div>`;
+    <div class="row"><button class="ib copy-action" data-c="0"><span>复制脚注</span></button><button class="ib copy-action" data-c="1"><span>复制参考文献</span></button><button class="btn sm" data-x>关闭</button></div></div>`;
   let motion;
   function dismiss() {
     if (!motion || reducedMotion.matches) return el.close();
@@ -1062,7 +1088,10 @@ function citeDialog(d, b) {
   el.oncancel = e => { e.preventDefault(); dismiss(); };
   el.onclick = e => {
     if (e.target === el || e.target.dataset.x !== undefined) dismiss();
-    else if (e.target.dataset.c) copy([foot, gbt][+e.target.dataset.c]);
+    else {
+      const button = e.target.closest('button[data-c]');
+      if (button) copy([foot, gbt][+button.dataset.c], button);
+    }
   };
   el.addEventListener('close', () => el.remove(), { once: true });
   document.body.appendChild(el);
