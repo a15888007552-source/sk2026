@@ -1,4 +1,4 @@
-/* 文献书库 · 明暗模式切换（☾ / ☀ 传统细线平印） + 书卷浸染与水墨转场 */
+/* 文献书库 · 明暗模式切换（☾ / ☀ 传统细线平印） */
 
 /* 1. 传统平印明暗切换按钮（保留原版细线直角，不做凹凸玻璃框） */
 .mh-r {
@@ -169,6 +169,11 @@ body.is-doc .theme-seal-nav:hover {
   color: #f6ead2;
 }
 
+:root[data-theme="dark"] .rd-text mark.cur {
+  background: var(--accent);
+  color: var(--bg);
+}
+
 :root[data-theme="dark"] .dlg .box {
   background: var(--paper);
   border: 1px solid var(--rule2);
@@ -203,84 +208,6 @@ body.is-doc .theme-seal-nav:hover {
   color: var(--accent);
 }
 
-/* 3. 宣纸水墨漫染与卡片指针浸润（挂载在 html[data-sk-glass] 避免被 app.js route() 覆盖 body.className） */
-:root[data-sk-glass="1"] body {
-  background-image:
-    radial-gradient(115% 80% at 50% 0%, color-mix(in srgb, #9a7b2e 4%, transparent), transparent 60%),
-    radial-gradient(110% 80% at 50% 100%, color-mix(in srgb, var(--btn) 3.5%, transparent), transparent 64%);
-}
-
-:root[data-sk-glass="1"] .hit,
-:root[data-sk-glass="1"] .advbox,
-:root[data-sk-glass="1"] .bk-vols a {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
-}
-
-:root[data-sk-glass="1"] .hit > *:not(.sk-scroll-soak):not(.sk-ink-ripple),
-:root[data-sk-glass="1"] .advbox > *:not(.sk-scroll-soak):not(.sk-ink-ripple),
-:root[data-sk-glass="1"] .bk-vols a > *:not(.sk-scroll-soak):not(.sk-ink-ripple) {
-  position: relative;
-  z-index: 1;
-}
-
-.sk-scroll-soak {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  border-radius: inherit;
-  opacity: 0;
-  background:
-    radial-gradient(
-      340px 200px at var(--sk-mx, 50%) var(--sk-my, 50%),
-      color-mix(in srgb, #9a7b2e 10%, transparent) 0%,
-      color-mix(in srgb, var(--btn) 5%, transparent) 44%,
-      transparent 76%
-    ),
-    linear-gradient(
-      115deg,
-      color-mix(in srgb, var(--btn) 3%, transparent),
-      transparent 55%,
-      color-mix(in srgb, #9a7b2e 4%, transparent)
-    );
-  transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-:root[data-sk-glass="1"] .hit:hover .sk-scroll-soak,
-:root[data-sk-glass="1"] .advbox:hover .sk-scroll-soak,
-:root[data-sk-glass="1"] .bk-vols a:hover .sk-scroll-soak {
-  opacity: 1;
-}
-
-.sk-ink-ripple {
-  position: absolute;
-  left: var(--rx, 50%);
-  top: var(--ry, 50%);
-  width: 22px;
-  height: 22px;
-  margin-left: -11px;
-  margin-top: -11px;
-  border-radius: 50%;
-  pointer-events: none;
-  z-index: 0;
-  background: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--btn) 20%, transparent) 0%,
-    color-mix(in srgb, #9a7b2e 12%, transparent) 52%,
-    transparent 74%
-  );
-  transform: scale(0.4);
-  opacity: 0.9;
-  animation: sk-ink-bloom 0.68s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes sk-ink-bloom {
-  0% { transform: scale(0.4); opacity: 0.9; }
-  100% { transform: scale(24); opacity: 0; }
-}
-
 @media (max-width: 640px) {
   .mh-r {
     gap: 8px;
@@ -289,13 +216,5 @@ body.is-doc .theme-seal-nav:hover {
     height: 25px;
     padding: 0 7px;
     font-size: 12px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sk-scroll-soak,
-  .sk-ink-ripple {
-    animation: none !important;
-    transition: none !important;
   }
 }

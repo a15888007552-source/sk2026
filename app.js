@@ -109,10 +109,33 @@ function toast(msg) {
   t.textContent = msg; t.classList.add('on');
   clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 1600);
 }
-function copy(text) {
-  (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).then(
-    () => toast('已复制'),
-    () => { const a = document.createElement('textarea'); a.value = text; document.body.appendChild(a); a.select(); document.execCommand('copy'); a.remove(); toast('已复制'); });
+async function copy(text, button) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.style.cssText = 'position:fixed;left:0;top:0;opacity:0';
+    (button.closest('dialog') || document.body).appendChild(field);
+    try {
+      field.select();
+      if (!document.execCommand('copy')) throw new Error();
+    } catch {
+      toast('复制失败，请手动选择文字复制');
+      return;
+    } finally {
+      field.remove();
+      button.focus({ preventScroll: true });
+    }
+  }
+  if (!button.isConnected) return;
+  button.classList.add('copied');
+  button.setAttribute('aria-label', '已复制');
+  clearTimeout(button.copyTimer);
+  button.copyTimer = setTimeout(() => {
+    button.classList.remove('copied');
+    button.removeAttribute('aria-label');
+  }, 1400);
 }
 const yearOf = d => (d.date_iso ? +d.date_iso.slice(0, 4) : null);
 function dateLabel(d) {
@@ -187,7 +210,7 @@ async function loadTexts(onlyJobs) {
         arr.forEach(x => TEXT.set(b.id + ':' + x.id, x));
         if (window.TEXT) delete window.TEXT[b.id + ':' + vol];
         st.textDone++;
-        if (rd && rd.d.book === b.id && rd.d.vol === vol && !rd.T && parseHash().name === 'doc') route();
+        if (rd && rd.d.book === b.id && rd.d.vol === vol && !rd.T && parseHash().uid === rd.d.uid) rd.loadText();
       } catch (e) {
         console.error('全文载入失败', e);
         st.textFailed.push(job);
@@ -201,7 +224,8 @@ async function loadTexts(onlyJobs) {
   showLoad();
   matchCache.q = null;
   const r = parseHash();
-  if (r.name === 'search' || r.name === 'doc') route();
+  if (r.name === 'search') route();
+  if (r.name === 'doc' && rd && !rd.T) renderPageText(rd.page);
 }
 function showLoad() {
   const el = document.getElementById('loadstate');
@@ -259,11 +283,18 @@ function hilite(str, re) {
 
 /* 按 q 匹配全部文件（不含筛选），结果缓存 */
 const matchCache = { q: null, list: null };
-function matchAll(q) {
+async function matchAll(q, clauses, revision) {
   if (matchCache.q === q && matchCache.x === EXACT && matchCache.list) return matchCache.list;
-  const clauses = parseQuery(q), hre = hiliteRe(clauses), list = [];
+  const list = [];
+  let sliceStart = performance.now();
   for (const d of DOCS) {
-    if (!clauses.length) { list.push({ d, score: 0, hits: [] }); continue; }
+    if (!clauses.length) { list.push({ d, score: 0 }); continue; }
+    if (performance.now() - sliceStart >= 6) {
+      if (window.scheduler?.yield) await window.scheduler.yield();
+      else await new Promise(resolve => setTimeout(resolve, 0));
+      if (revision !== routeRevision) return null;
+      sliceStart = performance.now();
+    }
     const T = (TEXT.get(d.uid) || {}).t || '';
     let ok = true, score = 0;
     for (const c of clauses) {
@@ -273,7 +304,7 @@ function matchAll(q) {
       if (c.neg ? found : !found) { ok = false; break; }
       if (!c.neg) score += n + inTitle * 30;
     }
-    if (ok) list.push({ d, score, hits: hre ? allHits(hre, T, 400) : [] });
+    if (ok) list.push({ d, score });
   }
   matchCache.q = q; matchCache.x = EXACT; matchCache.list = list;
   return list;
@@ -300,9 +331,32 @@ function searchHash(o) {
   for (const [k, v] of Object.entries(o)) if (v !== '' && v != null) P.set(k, v);
   return '#/search?' + P.toString();
 }
+// 每个阅读历史项保留来源，连续读多份文件后仍可回到原结果页。
+let readerOrigin = null;
+$app.addEventListener('click', e => {
+  const link = e.target.closest('.results .hit a');
+  if (!link || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  readerOrigin = { hash: location.hash, top: window.scrollY, link: link.hash };
+  history.replaceState({ ...history.state, resultOrigin: readerOrigin }, '');
+});
+
+let routeRevision = 0;
 window.addEventListener('hashchange', route);
 function route() {
+  routeRevision++;
+  document.querySelector('dialog.dlg[open]')?.close();
   const r = parseHash();
+  if (r.name === 'doc') {
+    readerOrigin = history.state?.readerOrigin || readerOrigin;
+    if (readerOrigin && !history.state?.readerOrigin) {
+      history.replaceState({ ...history.state, readerOrigin }, '');
+    }
+  } else {
+    if (readerOrigin?.hash === location.hash && !history.state?.resultOrigin) {
+      history.replaceState({ ...history.state, resultOrigin: readerOrigin }, '');
+    }
+    readerOrigin = null;
+  }
   document.body.className = 'is-' + r.name;
   document.querySelectorAll('.navbar a').forEach(a => a.classList.toggle('on',
     (a.dataset.nav === 'home' && r.name === 'home') || (a.dataset.nav === 'adv' && r.name === 'search') ||
@@ -341,10 +395,10 @@ function searchBox(bookId, advFirst) {
     <button class="btn">检索</button>
   </form>
   <div class="hints">
-    <a class="advtoggle" id="advtoggle">高级检索</a><span class="sep">|</span>
+    <button type="button" class="advtoggle" id="advtoggle" aria-expanded="false" aria-controls="adv-panel">高级检索</button><span class="sep">|</span>
     <span>多个词用空格隔开表示同时出现；繁体、简体均可输入</span>
   </div>
-  <div class="adv" id="adv">
+  <div class="disclosure" id="adv-panel" inert><div><div class="adv open" id="adv">
     <div id="advrows"></div>
     <div class="limits">
       <label>范围 <select name="b"><option value="">全部书</option>${bookOpts}</select></label>
@@ -355,7 +409,20 @@ function searchBox(bookId, advFirst) {
       <button type="button" class="ib" id="addrow">＋ 增加一行</button>
       <button type="button" class="btn sm" id="advgo">检索</button>
     </div>
-  </div>`;
+  </div></div></div>`;
+}
+function appendSearchRow(rows, row, removeButton, returnFocus) {
+  const slot = document.createElement('div');
+  slot.className = 'disclosure field-disclosure';
+  const clip = document.createElement('div');
+  clip.appendChild(row);
+  slot.appendChild(clip);
+  rows.appendChild(slot);
+  removeButton.onclick = () => {
+    returnFocus.focus({ preventScroll: true });
+    slot.inert = true;
+    Promise.allSettled(slot.getAnimations().map(animation => animation.finished)).then(() => slot.remove());
+  };
 }
 function bindSearchBox(bookId) {
   const f = document.getElementById('bigsearch');
@@ -367,16 +434,22 @@ function bindSearchBox(bookId) {
       : '<select class="op"><option value="and">并且</option><option value="or">或者</option><option value="not">不含</option></select>')
       + '<select class="fd"><option value="all">全文</option><option value="title">标题</option></select>'
       + '<input class="term" placeholder="检索词">' + (first ? '<span class="x"></span>' : '<button type="button" class="x" title="删除">×</button>');
-    const x = div.querySelector('button.x'); if (x) x.onclick = () => div.remove();
-    rows.appendChild(div);
+    if (first) rows.appendChild(div);
+    else appendSearchRow(rows, div, div.querySelector('button.x'), document.getElementById('addrow'));
   };
   const tg = document.getElementById('advtoggle');
   if (!tg) { [true, false, false].forEach(addRow); const rs = document.getElementById('advreset'); rs.onclick = () => { rows.innerHTML = ''; [true, false, false].forEach(addRow); adv.querySelectorAll('.limits input').forEach(i => i.value = ''); adv.querySelectorAll('.limits select').forEach(x => x.value = ''); }; rows.addEventListener('keydown', e => { if (e.key === 'Enter') document.getElementById('advgo').click(); }); }
-  else tg.onclick = () => { adv.classList.toggle('open'); if (!rows.children.length) { addRow(true); addRow(false); } };
+  else tg.onclick = () => {
+    const panel = document.getElementById('adv-panel');
+    const opening = panel.inert;
+    if (opening && !rows.children.length) { addRow(true); addRow(false); }
+    tg.setAttribute('aria-expanded', String(opening));
+    panel.inert = !opening;
+  };
   document.getElementById('addrow').onclick = () => addRow(false);
   document.getElementById('advgo').onclick = () => {
     const toks = [];
-    rows.querySelectorAll('.row').forEach((r, i) => {
+    rows.querySelectorAll('.row:not([inert] .row)').forEach((r, i) => {
       const term = r.querySelector('.term').value.replace(/\s+/g, ''); if (!term) return;
       const op = i ? r.querySelector('.op').value : 'and';
       const pre = r.querySelector('.fd').value === 'title' ? '标题:' : '';
@@ -390,6 +463,8 @@ function bindSearchBox(bookId) {
 }
 
 /* ---------- 首页：高级检索（左：文献数据库勾选树；右：检索框） ---------- */
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
 function viewHome() {
   const books = [...BOOKS.values()];
   const yrs = books.flatMap(b => [b.yFrom, b.yTo]), yMin = Math.min(...yrs), yMax = Math.max(...yrs);
@@ -401,12 +476,14 @@ function viewHome() {
     <aside class="dbpanel">
       <div class="ph">文献数据库</div>
       <div class="tree">
-        <div class="tn"><span class="tg">−</span><label><input type="checkbox" class="ck-all" checked> 书库全部</label></div>
+        <div class="tn"><button type="button" class="tg" aria-label="展开或收起书库" aria-controls="book-branches" aria-expanded="true">−</button><label><input type="checkbox" class="ck-all" checked> 书库全部</label></div>
+        <div id="book-branches" class="disclosure"><div>
         ${books.map(b => `
-        <div class="tn l1"><span class="tg" data-t="${b.id}">−</span><label><input type="checkbox" class="ck-book" data-b="${b.id}" checked> ${esc(b.title)}（${b.yFrom}～${b.yTo}）</label></div>
-        <div class="kids" id="kids-${b.id}">
+        <div class="tn l1"><button type="button" class="tg" aria-label="展开或收起各卷" aria-controls="kids-${b.id}" aria-expanded="true">−</button><label><input type="checkbox" class="ck-book" data-b="${b.id}" checked> ${esc(b.title)}（${b.yFrom}～${b.yTo}）</label></div>
+        <div class="kids disclosure" id="kids-${b.id}"><div>
           ${b.volumes.map(v => `<div class="tn l2"><label><input type="checkbox" class="ck-vol" data-b="${b.id}" data-v="${v.vol}" checked> 第${cn(v.vol)}卷（${esc(rangeLabel(v.date_from, v.date_to))}）</label></div>`).join('')}
-        </div>`).join('')}
+        </div></div>`).join('')}
+        </div></div>
       </div>
       <div class="tfoot"><label><input type="checkbox" class="ck-all2" checked> 全选</label></div>
     </aside>
@@ -444,21 +521,33 @@ function viewHome() {
       + '<input class="term" type="text">'
       + '<select class="mt"><option value="fuzzy">模糊</option><option value="exact">精确</option></select>'
       + (first ? '<button type="button" class="gobtn" id="advgo">检 索</button>' : '<span class="gobtn ph2"></span>');
-    div.querySelector('.pm').onclick = first ? () => addRow(false) : () => div.remove();
-    rows.appendChild(div);
+    if (first) {
+      rows.appendChild(div);
+      div.querySelector('.pm').onclick = () => addRow(false);
+      return;
+    }
+    appendSearchRow(rows, div, div.querySelector('.pm'), rows.querySelector('.pm'));
   };
   addRow(true);
-  rows.addEventListener('keydown', e => { if (e.key === 'Enter') doSearch(); });
+  rows.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input')) doSearch(); });
   const $q = sel => $app.querySelector(sel);
   // 勾选树
   const syncAll = () => { const all = [...$app.querySelectorAll('.ck-vol')].every(c => c.checked); $q('.ck-all').checked = $q('.ck-all2').checked = all; };
   $app.querySelectorAll('.ck-all,.ck-all2').forEach(c => c.onchange = () => { $app.querySelectorAll('.ck-book,.ck-vol,.ck-all,.ck-all2').forEach(x => x.checked = c.checked); });
   $app.querySelectorAll('.ck-book').forEach(c => c.onchange = () => { $app.querySelectorAll(`.ck-vol[data-b="${c.dataset.b}"]`).forEach(x => x.checked = c.checked); syncAll(); });
   $app.querySelectorAll('.ck-vol').forEach(c => c.onchange = () => { const bk = $q(`.ck-book[data-b="${c.dataset.b}"]`); bk.checked = [...$app.querySelectorAll(`.ck-vol[data-b="${c.dataset.b}"]`)].every(x => x.checked); syncAll(); });
-  $app.querySelectorAll('.tg[data-t]').forEach(t => t.onclick = () => { const k = document.getElementById('kids-' + t.dataset.t); const hide = k.style.display !== 'none'; k.style.display = hide ? 'none' : ''; t.textContent = hide ? '+' : '−'; });
+  $app.querySelectorAll('.tree .tg').forEach(button => {
+    button.onclick = () => {
+      const panel = document.getElementById(button.getAttribute('aria-controls'));
+      const collapse = button.getAttribute('aria-expanded') === 'true';
+      button.setAttribute('aria-expanded', String(!collapse));
+      button.textContent = collapse ? '+' : '−';
+      panel.inert = collapse;
+    };
+  });
   function doSearch() {
     const toks = []; let exact = false;
-    rows.querySelectorAll('.arow').forEach((r, i) => {
+    rows.querySelectorAll('.arow:not([inert] .arow)').forEach((r, i) => {
       const term = r.querySelector('.term').value.replace(/\s+/g, ''); if (!term) return;
       const op = i ? r.querySelector('.op').value : 'and';
       const pre = r.querySelector('.fd').value === 'title' ? '标题:' : '';
@@ -489,16 +578,33 @@ function coverFan(b, size) {
   const n = b.volumes.length, mid = (n - 1) / 2;
   const items = b.volumes.map((v, i) => {
     const src = coverSrc(b, v.vol), cap = `${volLabel(b, v.vol) || esc(b.title)}　${esc(rangeLabel(v.date_from, v.date_to))}　${fmt(v.doc_count)}份文件`;
-    return `<a class="fc" href="#/book/${b.id}/vol/${v.vol}" style="--o:${(i - mid).toFixed(1)};--z:${i}" data-cap="${cap}">`
+    return `<a class="fc" href="#/book/${b.id}/vol/${v.vol}" style="--o:${(i - mid).toFixed(1)};--z:${i}" data-cap="${cap}"><span class="fc-cover">`
       + (src ? `<img src="${src}" alt="${volLabel(b, v.vol)}封面" loading="lazy" onerror="this.remove()">` : '')
-      + `<span class="fc-n">${b.volumes.length > 1 ? cn(v.vol) : ''}</span></a>`;
+      + `<span class="fc-n">${b.volumes.length > 1 ? cn(v.vol) : ''}</span></span></a>`;
   }).join('');
   return `<div class="fan ${size || ''}" style="--n:${n}">${items}</div><div class="fan-cap">将鼠标移到封面上查看各卷，点击进入目录</div>`;
 }
 function bindFans(root) {
   root.querySelectorAll('.fanbox').forEach(box => {
     const cap = box.querySelector('.fan-cap'), def = cap.textContent;
-    box.querySelectorAll('.fc').forEach(a => { a.onmouseenter = () => { cap.textContent = a.dataset.cap; cap.classList.add('on'); }; a.onmouseleave = () => { cap.textContent = def; cap.classList.remove('on'); }; });
+    function describe(link) {
+      const label = link?.dataset.cap || def;
+      if (cap.textContent === label) return;
+      cap.textContent = label;
+      cap.getAnimations().forEach(animation => animation.cancel());
+      if (!reducedMotion.matches) cap.animate(
+        [{ opacity: 0.4, transform: 'translateY(3px)' }, { opacity: 1, transform: 'none' }],
+        { duration: 145, easing: 'ease-out' }
+      );
+    }
+    for (const link of box.querySelectorAll('.fc')) {
+      link.onmouseenter = link.onfocus = () => describe(link);
+      link.onmouseleave = e => {
+        if (!e.relatedTarget?.closest?.('.fc')) describe(box.querySelector('.fc:focus-visible'));
+      };
+    }
+    box.onmouseleave = () => describe(box.querySelector('.fc:focus-visible'));
+    box.onfocusout = e => { if (!box.contains(e.relatedTarget)) describe(box.querySelector('.fc:hover')); };
   });
 }
 
@@ -524,7 +630,8 @@ function viewNav() {
 }
 
 /* ---------- 检索结果 ---------- */
-function viewSearch(r) {
+async function viewSearch(r) {
+  const revision = routeRevision;
   const P = r.P, q = P.get('q') || '', b = P.get('b') || '', vs = (P.get('v') || '').split(',').filter(Boolean).map(Number), v = vs.length === 1 ? vs[0] : 0, y = P.get('y') || '', k = P.get('k') || '', m = P.get('m') || '';
   const bs = b ? b.split(',') : [];
   EXACT = m === 'exact'; if (q) sessionStorage.lastQ = q;
@@ -535,7 +642,11 @@ function viewSearch(r) {
     $app.innerHTML = `<div class="results"><div></div><div class="empty">正在载入全文（${st.textDone}/${st.textTotal}），稍候自动出结果…</div></div>`;
     return;
   }
-  const all = matchAll(q);
+  if (clauses.length && (matchCache.q !== q || matchCache.x !== EXACT)) {
+    $app.innerHTML = '<div class="empty" role="status">正在检索…</div>';
+  }
+  const all = await matchAll(q, clauses, revision);
+  if (!all || revision !== routeRevision) return;
   const [y1, y2] = y ? (y.includes('-') ? y.split('-').map(Number) : [+y, +y]) : [0, 0];
   const pass = (x, skip) => {
     const d = x.d;
@@ -584,6 +695,13 @@ function viewSearch(r) {
       ${pager(cur, pages, n => link({ p: n }))}
     </section>
   </div>`;
+  // 全文可能稍后才载入，结果渲染后才有足够的页面高度恢复位置。
+  const origin = history.state?.resultOrigin;
+  if (origin?.hash === location.hash) {
+    const entry = [...$app.querySelectorAll('.hit a')].find(link => link.hash === origin.link);
+    entry?.focus({ preventScroll: true });
+    window.scrollTo(0, origin.top);
+  }
 }
 function cmpTime(a, c) {
   return (a.date_iso || '9999').localeCompare(c.date_iso || '9999') || a.book.localeCompare(c.book) || a.vol - c.vol || a.i - c.i;
@@ -607,15 +725,16 @@ function hitHtml(x, q, hre) {
   const meta = [BOOKS.size > 1 ? b.short || b.title : '', volLabel(b, d.vol), pageLabel(b, d.vol, d.pdf_start), dateLabel(d), d.kind && d.kind !== '其他' ? d.kind : '']
     .filter(Boolean).map(s => `<span>${esc(s)}</span>`).join('');
   let snips = '';
-  if (T && x.hits.length) {
+  const hits = T && hre ? allHits(hre, T.t, 400) : [];
+  if (hits.length) {
     const wins = []; let end = -1;
-    x.hits.forEach(([a, len], hi) => { if (a >= end && wins.length < 2) { wins.push([a, len, hi]); end = a + len + 60; } });
+    hits.forEach(([a, len], hi) => { if (a >= end && wins.length < 2) { wins.push([a, len, hi]); end = a + len + 60; } });
     snips = wins.map(([a, len, hi]) => {
       const s = Math.max(0, a - 40), e = Math.min(T.t.length, a + len + 50);
       const txt = T.t.slice(s, e).replace(/[-]/g, '').replace(/\n/g, ' ');
       return `<a class="snip" href="#/doc/${d.uid}?q=${encodeURIComponent(q)}&h=${hi}"><span class="pg">${pageLabel(b, d.vol, pageAt(T.p, a))}</span>${s > 0 ? '…' : ''}${hilite(txt, hre)}${e < T.t.length ? '…' : ''}</a>`;
     }).join('');
-    if (x.hits.length > wins.length) snips += `<div class="more">本文共 ${x.hits.length >= 400 ? '400+' : x.hits.length} 处命中</div>`;
+    if (hits.length > wins.length) snips += `<div class="more">本文共 ${hits.length >= 400 ? '400+' : hits.length} 处命中</div>`;
   }
   return `<div class="hit"><a class="t" href="#/doc/${d.uid}${qs}">${titleHtml(d, hre)}</a><div class="meta">${meta}</div>${snips}</div>`;
 }
@@ -707,16 +826,38 @@ function viewVol(r) {
     </section>
   </div>`;
   const tb = $app.querySelector('.toc tbody'), mrow = document.getElementById('mrow');
+  const selection = document.createElement('span');
+  selection.className = 'year-selection';
+  selection.setAttribute('aria-hidden', 'true');
   function pickYear(y) {
-    $app.querySelectorAll('.yt').forEach(t => t.classList.toggle('on', t.dataset.y === y));
+    const from = selection.isConnected ? selection.getBoundingClientRect() : null;
+    for (const button of $app.querySelectorAll('.yt')) {
+      const selected = button.dataset.y === y;
+      button.classList.toggle('on', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      if (selected) button.prepend(selection);
+    }
+    selection.getAnimations().forEach(animation => animation.cancel());
+    if (from && !reducedMotion.matches) {
+      const to = selection.getBoundingClientRect();
+      if (to.width && (from.left !== to.left || from.top !== to.top || from.width !== to.width)) {
+        const scale = Number(getComputedStyle(document.body).zoom) || 1;
+        selection.animate([
+          { transform: `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px) scaleX(${from.width / to.width})` },
+          { transform: 'none' }
+        ], { duration: 215, easing: 'cubic-bezier(.22,.8,.2,1)' });
+      }
+    }
     tb.querySelectorAll('tr[data-ym]').forEach(tr => { tr.style.display = !y || tr.dataset.ym.startsWith(y) ? '' : 'none'; });
     const mh = tb.querySelector('.missh'); if (mh) mh.style.display = [...tb.querySelectorAll('tr.miss')].some(t => t.style.display !== 'none') ? '' : 'none';
     const yms = [...new Set([...tb.querySelectorAll('tr.mh')].filter(t => t.style.display !== 'none').map(t => t.dataset.ym))].sort();
     mrow.innerHTML = yms.map(k => `<button class="mt2" data-k="${k}">${!y ? k.slice(2, 4) + '年' : ''}${k.slice(5) !== '00' ? +k.slice(5) + '月' : '未详'}<small>${cnt(k)}</small></button>`).join('');
     mrow.querySelectorAll('.mt2').forEach(btn => btn.onclick = () => {
       const row = document.getElementById('ym-' + btn.dataset.k), bar = document.getElementById('ybar');
-      const top = row.getBoundingClientRect().top + scrollY - bar.offsetHeight - document.querySelector('.navbar').offsetHeight - 4;
-      scrollTo({ top, behavior: 'smooth' });
+      const gap = 4 * (Number(getComputedStyle(document.body).zoom) || 1);
+      const top = row.getBoundingClientRect().top + scrollY - bar.getBoundingClientRect().height
+        - document.querySelector('.navbar').getBoundingClientRect().height - gap;
+      scrollTo({ top, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     });
     sessionStorage['volY:' + b.id + ':' + r.vol] = y;
   }
@@ -749,26 +890,25 @@ function viewDoc(r) {
   const b = BOOKS.get(d.book), T = TEXT.get(d.uid), q = r.P.get('q') || '';
   if (!T) prioritizeVol(d.book, d.vol);
   const clauses = parseQuery(q), hre = hiliteRe(clauses);
-  const hits = T && hre ? mergeHits(allHits(hre, T.t, 2000)) : [];
   const parent = d.parent ? DOC.get(d.book + ':' + d.parent) : null;
   const kids = b.docs.filter(x => x.parent === d.id);
   const prev = b.docs[d.i - 1], next = b.docs[d.i + 1];
   const qs = q ? '?q=' + encodeURIComponent(q) : '';
   const printedPages = documentPrintedPages(d, b);
   const pages = printedPages ? '第' + printedPages.replaceAll('-', '—') + '页' : 'PDF第' + d.pdf_start + '页';
-  const back = q ? searchHash({ q }) : '#/book/' + b.id + '/vol/' + d.vol;
+  const back = readerOrigin?.hash || (q ? searchHash({ q }) : '#/book/' + b.id + '/vol/' + d.vol);
   $app.innerHTML = `
   <div class="reader">
     <div class="rd-head">
-      <div class="crumb"><a href="${back}">← ${q ? '返回检索结果' : '返回目录'}</a>　<a href="#/book/${b.id}">${esc(b.title)}</a> / <a href="#/book/${b.id}/vol/${d.vol}">${volLabel(b, d.vol) || '目录'}</a>${parent ? ` / 附于 <a href="#/doc/${parent.uid}${qs}">${esc(parent.main || parent.title)}</a>` : ''}</div>
+      <div class="crumb"><a href="${esc(back)}">← ${readerOrigin || q ? '返回检索结果' : '返回目录'}</a>　<a href="#/book/${b.id}">${esc(b.title)}</a> / <a href="#/book/${b.id}/vol/${d.vol}">${volLabel(b, d.vol) || '目录'}</a>${parent ? ` / 附于 <a href="#/doc/${parent.uid}${qs}">${esc(parent.main || parent.title)}</a>` : ''}</div>
       <div>
         <h1>${esc(d.main || d.title)}${d.sub ? `<span class="s">——${esc(d.sub)}</span>` : ''}</h1>
         <div class="meta"><span>${esc(dateLabel(d))}${d.date_inherited ? '（随主件）' : ''}</span><span>${esc(volLabel(b, d.vol))}${esc(pages)}</span>${d.kind && d.kind !== '其他' ? `<span>${esc(d.kind)}</span>` : ''}</div>
       </div>
       <div class="rd-tools">
-        ${hits.length ? `<span class="hitnav"><button class="ib" id="hprev" title="上一处">‹</button><span id="hpos" class="num"></span><button class="ib" id="hnext" title="下一处">›</button></span>` : ''}
+        <span class="hitnav" hidden><button class="ib" id="hprev" title="上一处">‹</button><span id="hpos" class="num"></span><button class="ib" id="hnext" title="下一处">›</button></span>
         <button class="ib" id="cite">引用</button>
-        <button class="ib" id="copytext">复制全文</button>
+        <button class="ib copy-action" id="copytext"><span>复制全文</span></button>
         <button class="ib" id="dprev" ${prev ? '' : 'disabled'} title="${prev ? esc(prev.title) : ''}">上一份</button>
         <button class="ib" id="dnext" ${next ? '' : 'disabled'} title="${next ? esc(next.title) : ''}">下一份</button>
       </div>
@@ -776,13 +916,12 @@ function viewDoc(r) {
     <div class="rd-body">
       <div class="rd-text" id="rdtext"><div class="inner" id="rdinner"></div></div>
       <div class="rd-scan">
-        <div class="scanbar"><button class="ib" id="pprev" title="上一页（←）">‹ 上一页</button><span class="pl num" id="plabel"></span><button class="ib" id="pnext" title="下一页（→）">下一页 ›</button><span class="grow"></span><button class="ib" id="zoom">放大</button><button class="ib" id="openimg">新窗口打开</button></div>
+        <div class="scanbar"><button class="ib" id="pprev" title="上一页（←）">‹ 上一页</button><span class="pl num" id="plabel"></span><button class="ib" id="pnext" title="下一页（→）">下一页 ›</button><span class="grow"></span><button class="ib" id="zoom" aria-pressed="false">放大</button><button class="ib" id="openimg">新窗口打开</button></div>
         <div class="scanwrap" id="scanwrap"><img id="scanimg" alt="原书扫描页"></div>
       </div>
     </div>
   </div>`;
-  const segs = T ? T.p.map(([pdf, off], k) => ({ pdf, a: off, b: k + 1 < T.p.length ? T.p[k + 1][1] : T.t.length })) : [];
-  rd = { d, b, T, segs, kids, qs, prev, next, page: d.pdf_start, hits, cur: -1 };
+  rd = { d, b, T: null, segs: [], kids, qs, prev, next, page: d.pdf_start, hits: [], cur: -1, loadText };
   const $ = id => document.getElementById(id);
   const turn = dir => {
     const sequence = d.pdf_sequence;
@@ -797,19 +936,62 @@ function viewDoc(r) {
   };
   $('pprev').onclick = () => turn(-1);
   $('pnext').onclick = () => turn(1);
-  document.onkeydown = e => { if (!rd || parseHash().name !== 'doc' || /INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) return; if (e.key === 'ArrowRight') turn(1); if (e.key === 'ArrowLeft') turn(-1); };
-  $('zoom').onclick = e => { const w = $('scanwrap'); w.classList.toggle('zoom'); e.target.textContent = w.classList.contains('zoom') ? '整页' : '放大'; };
+  document.onkeydown = e => {
+    if (parseHash().name !== 'doc' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.target.closest('dialog,input,select,textarea,[contenteditable]')) return;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      turn(e.key === 'ArrowRight' ? 1 : -1);
+    }
+  };
+  $('zoom').onclick = e => {
+    const wrap = $('scanwrap'), image = $('scanimg');
+    const from = image.getBoundingClientRect();
+    image.getAnimations().forEach(animation => animation.cancel());
+    const enlarged = wrap.classList.toggle('zoom');
+    e.currentTarget.textContent = enlarged ? '整页' : '放大';
+    e.currentTarget.setAttribute('aria-pressed', String(enlarged));
+    wrap.scrollTo(0, 0);
+    if (!image.naturalWidth || !from.width || reducedMotion.matches) return;
+    const to = image.getBoundingClientRect();
+    if (!to.width) return;
+    const scale = Number(getComputedStyle(document.body).zoom) || 1;
+    image.animate([
+      { transform: `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px) scale(${from.width / to.width})` },
+      { transform: 'none' }
+    ], { duration: 180, easing: 'cubic-bezier(.22,.8,.2,1)' });
+  };
   $('openimg').onclick = () => window.open(imgSrc(b, d.vol, rd.page), '_blank');
   $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);
   $('dnext').onclick = () => next && go('#/doc/' + next.uid + qs);
   $('cite').onclick = () => citeDialog(d, b);
-  $('copytext').onclick = () => T && copy(d.title + '\n\n' + T.t.replace(/[\ue000-\ue004]/g, '') + '\n\n' + citeStrings(d, b)[1]);
-  setScan(d.pdf_start);
-  if (hits.length) {
-    $('hprev').onclick = () => gotoHit(rd.cur - 1);
-    $('hnext').onclick = () => gotoHit(rd.cur + 1);
-    gotoHit(Math.min(+r.P.get('h') || 0, hits.length - 1));
+  $('copytext').onclick = e => rd.T && copy(d.title + '\n\n' + rd.T.t.replace(/[\ue000-\ue004]/g, '') + '\n\n' + citeStrings(d, b)[1], e.currentTarget);
+  function loadText() {
+    const text = TEXT.get(d.uid);
+    if (!text) return;
+    rd.T = text;
+    rd.segs = text.p.map(([pdf, off], k) => ({ pdf, a: off, b: text.p[k + 1]?.[1] ?? text.t.length }));
+    rd.hits = hre ? mergeHits(allHits(hre, text.t, 2000)) : [];
+    $('copytext').disabled = false;
+    if (rd.hits.length) {
+      $app.querySelector('.hitnav').hidden = false;
+      $('hpos').style.minInlineSize = (String(rd.hits.length).length * 2 + 3) + 'ch';
+      $('hprev').onclick = () => gotoHit(rd.cur < 0 ? rd.hits.length - 1 : rd.cur - 1);
+      $('hnext').onclick = () => gotoHit(rd.cur + 1);
+    }
+    if (rd.page === d.pdf_start && rd.hits.length) {
+      const hit = Math.max(0, Math.min(Math.trunc(Number(r.P.get('h'))) || 0, rd.hits.length - 1));
+      rd.cur = hit;
+      setScan(pageAt(text.p, rd.hits[hit][0]));
+      gotoHit(hit);
+    } else {
+      setScan(rd.page);
+      if (rd.hits.length) $('hpos').textContent = '0 / ' + rd.hits.length;
+    }
   }
+  $('copytext').disabled = !T;
+  if (T) loadText();
+  else setScan(d.pdf_start);
 }
 function mergeHits(h) { const out = []; h.forEach(([a, l]) => { const last = out[out.length - 1]; if (last && a <= last[0] + last[1]) last[1] = Math.max(last[1], a + l - last[0]); else out.push([a, l]); }); return out; }
 /* 一页的文字：t 为该页文字，hits 为 [起点, 长度, 全局序号]（起点相对本页） */
@@ -848,36 +1030,66 @@ function renderPageText(pdf) {
 function gotoHit(i) {
   if (!rd || !rd.hits.length) return;
   i = (i + rd.hits.length) % rd.hits.length; rd.cur = i;
-  if (rd.T) setScan(pageAt(rd.T.p, rd.hits[i][0]));
+  const pdf = pageAt(rd.T.p, rd.hits[i][0]);
+  const samePage = rd.page === pdf;
+  if (!samePage) setScan(pdf);
+  else document.querySelectorAll('#rdinner mark.cur').forEach(m => m.classList.remove('cur'));
   const ms = document.querySelectorAll(`#rdinner mark[data-h="${i}"]`);
   ms.forEach(m => m.classList.add('cur'));
-  if (ms[0]) ms[0].scrollIntoView({ block: 'nearest' });
+  if (ms[0]) ms[0].scrollIntoView({
+    block: 'nearest', behavior: samePage && !reducedMotion.matches ? 'smooth' : 'instant'
+  });
   document.getElementById('hpos').textContent = (i + 1) + ' / ' + rd.hits.length;
 }
 function setScan(pdf) {
   const { b, d } = rd, v = b.vol[d.vol];
+  const previousPage = rd.page;
   pdf = Math.max(1, Math.min(v.pdf_pages, pdf)); rd.page = pdf;
-  const img = document.getElementById('scanimg'), wrap = document.getElementById('scanwrap');
+  const src = imgSrc(b, d.vol, pdf);
+  const img = document.getElementById('scanimg');
+  if (img.dataset.pageSrc !== src) {
+    img.getAnimations().forEach(animation => animation.cancel());
+    img.dataset.pageSrc = src;
+    const direction = pdf < previousPage ? -1 : 1;
+    img.onload = () => {
+      if (!img.isConnected || img.dataset.pageSrc !== src) return;
+      const adjacent = d.pdf_sequence ? d.pdf_sequence[d.pdf_sequence.indexOf(pdf) + direction] : pdf + direction;
+      if (adjacent >= d.pdf_start && adjacent <= d.pdf_end) {
+        const next = new Image();
+        next.fetchPriority = 'low';
+        next.src = imgSrc(b, d.vol, adjacent);
+      }
+    };
+    loadScanImage(img, src);
+  }
+  const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
+  const label = document.getElementById('plabel');
+  label.textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
+  if (pdf !== previousPage && !reducedMotion.matches) {
+    label.getAnimations().forEach(animation => animation.cancel());
+    label.animate([
+      { transform: `translateY(${pdf > previousPage ? 3 : -3}px)`, opacity: 0.75 },
+      { transform: 'none', opacity: 1 }
+    ], { duration: 130, easing: 'ease-out' });
+  }
+  renderPageText(pdf);
+}
+function loadScanImage(img, baseSrc) {
+  const wrap = img.parentElement;
   wrap.querySelector('.noimg')?.remove(); img.style.display = '';
   img.decoding = 'async';
-  const baseSrc = imgSrc(b, d.vol, pdf);
   let retried = false;
   img.onerror = () => {
     if (!retried && CAN_FETCH_CACHE) {
       retried = true;
-      setTimeout(() => { if (rd && rd.page === pdf) img.src = baseSrc + '?r=1'; }, 500);
+      setTimeout(() => { if (img.isConnected && img.getAttribute('src') === baseSrc) img.src = baseSrc + '?r=1'; }, 500);
       return;
     }
     img.style.display = 'none';
     if (!wrap.querySelector('.noimg')) wrap.insertAdjacentHTML('beforeend', '<div class="noimg">这一页的扫描图缺失。</div>');
   };
-  img.classList.remove('in'); img.onload = () => img.classList.add('in');
+  img.fetchPriority = 'high';
   img.src = baseSrc;
-  const following = d.pdf_sequence ? d.pdf_sequence[d.pdf_sequence.indexOf(pdf) + 1] : pdf + 1;
-  if (following && following <= v.pdf_pages) { const nxt = new Image(); nxt.decoding = 'async'; nxt.src = imgSrc(b, d.vol, following); }
-  const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
-  document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
-  renderPageText(pdf);
 }
 function citeStrings(d, b) {
   const pp = documentPrintedPages(d, b);
@@ -888,16 +1100,37 @@ function citeStrings(d, b) {
 }
 function citeDialog(d, b) {
   const [gbt, foot] = citeStrings(d, b);
-  const el = document.createElement('div'); el.className = 'dlg';
-  el.innerHTML = `<div class="box"><h3>引用本文件</h3>
+  const el = document.createElement('dialog'); el.className = 'dlg';
+  el.setAttribute('aria-labelledby', 'citation-title');
+  el.innerHTML = `<div class="box"><h3 id="citation-title">引用本文件</h3>
     <div class="lab">脚注格式</div><div class="cite">${esc(foot)}</div>
     <div class="lab">参考文献（GB/T 7714）</div><div class="cite">${esc(gbt)}</div>
-    <div class="row"><button class="ib" data-c="0">复制脚注</button><button class="ib" data-c="1">复制参考文献</button><button class="btn sm" data-x>关闭</button></div></div>`;
+    <div class="row"><button class="ib copy-action" data-c="0"><span>复制脚注</span></button><button class="ib copy-action" data-c="1"><span>复制参考文献</span></button><button class="btn sm" data-x>关闭</button></div></div>`;
+  let motion;
+  function dismiss() {
+    if (!motion || reducedMotion.matches) return el.close();
+    if (motion.playbackRate < 0) return;
+    motion.reverse();
+    motion.onfinish = () => el.close();
+    el.classList.add('closing');
+  }
+  el.oncancel = e => { e.preventDefault(); dismiss(); };
   el.onclick = e => {
-    if (e.target === el || e.target.dataset.x !== undefined) el.remove();
-    else if (e.target.dataset.c) copy([foot, gbt][+e.target.dataset.c]);
+    if (e.target === el || e.target.dataset.x !== undefined) dismiss();
+    else {
+      const button = e.target.closest('button[data-c]');
+      if (button) copy([foot, gbt][+button.dataset.c], button);
+    }
   };
+  el.addEventListener('close', () => el.remove(), { once: true });
   document.body.appendChild(el);
+  el.showModal();
+  if (!reducedMotion.matches) {
+    motion = el.querySelector('.box').animate([
+      { opacity: 0, transform: 'translateY(8px) scale(.978)' },
+      { opacity: 1, transform: 'none' }
+    ], { duration: 180, easing: 'cubic-bezier(.22,.8,.2,1)', fill: 'both' });
+  }
 }
 
 /* ---------- 使用说明 ---------- */
