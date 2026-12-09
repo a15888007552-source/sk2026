@@ -169,6 +169,11 @@ body.is-doc .theme-seal-nav:hover {
   color: #f6ead2;
 }
 
+:root[data-theme="dark"] .rd-text mark.cur {
+  background: var(--accent);
+  color: var(--bg);
+}
+
 :root[data-theme="dark"] .dlg .box {
   background: var(--paper);
   border: 1px solid var(--rule2);

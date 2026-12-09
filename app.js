@@ -916,7 +916,7 @@ function viewDoc(r) {
     <div class="rd-body">
       <div class="rd-text" id="rdtext"><div class="inner" id="rdinner"></div></div>
       <div class="rd-scan">
-        <div class="scanbar"><button class="ib" id="pprev" title="上一页（←）">‹ 上一页</button><span class="pl num" id="plabel"></span><button class="ib" id="pnext" title="下一页（→）">下一页 ›</button><span class="grow"></span><button class="ib" id="zoom">放大</button><button class="ib" id="openimg">新窗口打开</button></div>
+        <div class="scanbar"><button class="ib" id="pprev" title="上一页（←）">‹ 上一页</button><span class="pl num" id="plabel"></span><button class="ib" id="pnext" title="下一页（→）">下一页 ›</button><span class="grow"></span><button class="ib" id="zoom" aria-pressed="false">放大</button><button class="ib" id="openimg">新窗口打开</button></div>
         <div class="scanwrap" id="scanwrap"><img id="scanimg" alt="原书扫描页"></div>
       </div>
     </div>
@@ -944,7 +944,23 @@ function viewDoc(r) {
       turn(e.key === 'ArrowRight' ? 1 : -1);
     }
   };
-  $('zoom').onclick = e => { const w = $('scanwrap'); w.classList.toggle('zoom'); e.target.textContent = w.classList.contains('zoom') ? '整页' : '放大'; };
+  $('zoom').onclick = e => {
+    const wrap = $('scanwrap'), image = $('scanimg');
+    const from = image.getBoundingClientRect();
+    image.getAnimations().forEach(animation => animation.cancel());
+    const enlarged = wrap.classList.toggle('zoom');
+    e.currentTarget.textContent = enlarged ? '整页' : '放大';
+    e.currentTarget.setAttribute('aria-pressed', String(enlarged));
+    wrap.scrollTo(0, 0);
+    if (!image.naturalWidth || !from.width || reducedMotion.matches) return;
+    const to = image.getBoundingClientRect();
+    if (!to.width) return;
+    const scale = Number(getComputedStyle(document.body).zoom) || 1;
+    image.animate([
+      { transform: `translate(${(from.left - to.left) / scale}px,${(from.top - to.top) / scale}px) scale(${from.width / to.width})` },
+      { transform: 'none' }
+    ], { duration: 180, easing: 'cubic-bezier(.22,.8,.2,1)' });
+  };
   $('openimg').onclick = () => window.open(imgSrc(b, d.vol, rd.page), '_blank');
   $('dprev').onclick = () => prev && go('#/doc/' + prev.uid + qs);
   $('dnext').onclick = () => next && go('#/doc/' + next.uid + qs);
@@ -959,6 +975,7 @@ function viewDoc(r) {
     $('copytext').disabled = false;
     if (rd.hits.length) {
       $app.querySelector('.hitnav').hidden = false;
+      $('hpos').style.minInlineSize = (String(rd.hits.length).length * 2 + 3) + 'ch';
       $('hprev').onclick = () => gotoHit(rd.cur < 0 ? rd.hits.length - 1 : rd.cur - 1);
       $('hnext').onclick = () => gotoHit(rd.cur + 1);
     }
@@ -1014,11 +1031,14 @@ function gotoHit(i) {
   if (!rd || !rd.hits.length) return;
   i = (i + rd.hits.length) % rd.hits.length; rd.cur = i;
   const pdf = pageAt(rd.T.p, rd.hits[i][0]);
-  if (rd.page !== pdf) setScan(pdf);
+  const samePage = rd.page === pdf;
+  if (!samePage) setScan(pdf);
   else document.querySelectorAll('#rdinner mark.cur').forEach(m => m.classList.remove('cur'));
   const ms = document.querySelectorAll(`#rdinner mark[data-h="${i}"]`);
   ms.forEach(m => m.classList.add('cur'));
-  if (ms[0]) ms[0].scrollIntoView({ block: 'nearest' });
+  if (ms[0]) ms[0].scrollIntoView({
+    block: 'nearest', behavior: samePage && !reducedMotion.matches ? 'smooth' : 'instant'
+  });
   document.getElementById('hpos').textContent = (i + 1) + ' / ' + rd.hits.length;
 }
 function setScan(pdf) {
@@ -1028,6 +1048,7 @@ function setScan(pdf) {
   const src = imgSrc(b, d.vol, pdf);
   const img = document.getElementById('scanimg');
   if (img.dataset.pageSrc !== src) {
+    img.getAnimations().forEach(animation => animation.cancel());
     img.dataset.pageSrc = src;
     const direction = pdf < previousPage ? -1 : 1;
     img.onload = () => {
@@ -1042,7 +1063,15 @@ function setScan(pdf) {
     loadScanImage(img, src);
   }
   const segs = rd.segs, k = segs.findIndex(x => x.pdf === pdf);
-  document.getElementById('plabel').textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
+  const label = document.getElementById('plabel');
+  label.textContent = (volLabel(b, d.vol) ? volLabel(b, d.vol) + ' ' : '') + pageLabel(b, d.vol, pdf) + (segs.length > 1 && k >= 0 ? `（本件第${k + 1}/${segs.length}页）` : '');
+  if (pdf !== previousPage && !reducedMotion.matches) {
+    label.getAnimations().forEach(animation => animation.cancel());
+    label.animate([
+      { transform: `translateY(${pdf > previousPage ? 3 : -3}px)`, opacity: 0.75 },
+      { transform: 'none', opacity: 1 }
+    ], { duration: 130, easing: 'ease-out' });
+  }
   renderPageText(pdf);
 }
 function loadScanImage(img, baseSrc) {
